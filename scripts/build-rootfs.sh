@@ -239,8 +239,36 @@ if [ "${WITH_GRAPHICAL}" = true ]; then
     "${ROOTFS_CHROOT}/usr/bin/pk-control-center"
   install -D -m 0755 "${REPO_ROOT}/shell/apps/pk-panel-status" \
     "${ROOTFS_CHROOT}/usr/bin/pk-panel-status"
+  install -D -m 0755 "${REPO_ROOT}/shell/apps/pk-desktop-surface" \
+    "${ROOTFS_CHROOT}/usr/bin/pk-desktop-surface"
   install -D -m 0644 "${REPO_ROOT}/shell/apps/pk-control-center.desktop" \
     "${ROOTFS_CHROOT}/usr/share/applications/pk-control-center.desktop"
+  install -D -m 0644 "${REPO_ROOT}/shell/apps/pk-assistant.desktop" \
+    "${ROOTFS_CHROOT}/usr/share/applications/pk-assistant.desktop"
+  install -D -m 0644 "${REPO_ROOT}/shell/assets/pk-wallpaper.png" \
+    "${ROOTFS_CHROOT}/usr/share/pk-os/wallpaper/pk-wallpaper.png"
+  install -D -m 0644 "${REPO_ROOT}/shell/assets/pk-wallpaper-light.png" \
+    "${ROOTFS_CHROOT}/usr/share/pk-os/wallpaper/pk-wallpaper-light.png"
+  install -D -m 0644 "${REPO_ROOT}/shell/src/compositor/mako.conf" \
+    "${ROOTFS_CHROOT}/etc/xdg/mako/config"
+  install -D -m 0644 "${REPO_ROOT}/shell/src/compositor/foot.ini" \
+    "${ROOTFS_CHROOT}/etc/xdg/foot/foot.ini"
+
+  # Present the unified PK Terminal instead of duplicate raw foot/xterm entries.
+  install -D -m 0644 /dev/null "${ROOTFS_CHROOT}/usr/local/share/applications/foot.desktop"
+  cat > "${ROOTFS_CHROOT}/usr/local/share/applications/foot.desktop" <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Foot Terminal (internal)
+NoDisplay=true
+EOF
+  install -D -m 0644 /dev/null "${ROOTFS_CHROOT}/usr/local/share/applications/xterm.desktop"
+  cat > "${ROOTFS_CHROOT}/usr/local/share/applications/xterm.desktop" <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=XTerm (internal)
+NoDisplay=true
+EOF
 
   echo "  [OK] Cage default and opt-in Sway session units installed."
 fi
@@ -252,6 +280,23 @@ chroot "${ROOTFS_CHROOT}" passwd -d root || true
 if ! chroot "${ROOTFS_CHROOT}" id -u pkos >/dev/null 2>&1; then
   chroot "${ROOTFS_CHROOT}" useradd -m -s /bin/bash -u 1000 -G video,input,render,audio,tty,sudo pkos || true
   chroot "${ROOTFS_CHROOT}" passwd -d pkos || true
+fi
+
+if [ "${WITH_GRAPHICAL}" = true ]; then
+  mkdir -p "${ROOTFS_CHROOT}/home/pkos/.config/mako" "${ROOTFS_CHROOT}/home/pkos/.config/pk-os"
+  cp "${REPO_ROOT}/shell/src/compositor/mako.conf" "${ROOTFS_CHROOT}/home/pkos/.config/mako/config"
+  cp "${REPO_ROOT}/shell/src/compositor/sway/wofi.css" "${ROOTFS_CHROOT}/home/pkos/.config/pk-os/wofi.css"
+  cat > "${ROOTFS_CHROOT}/home/pkos/.config/pk-os/sway-theme.conf" <<'EOF'
+set $pk_bg #0d1115
+set $pk_surface #141b20
+set $pk_raised #1a2429
+set $pk_border #2a373c
+set $pk_focus #83e1da
+set $pk_text #ecf1ef
+set $pk_muted #a4b0b7
+set $pk_accent #70d7cf
+EOF
+  chown -R 1000:1000 "${ROOTFS_CHROOT}/home/pkos/.config"
 fi
 
 # Clean apt caches to save image space

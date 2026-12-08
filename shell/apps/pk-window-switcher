@@ -25,7 +25,7 @@ def main():
             return 0
         menu = "\n".join(f"{con_id}\t{label}" for con_id, label in entries)
         selected = subprocess.run(
-            ["wofi", "--normal-window", "--dmenu", "--prompt", "Switch to window", "--style", "/etc/pk-os/sway/wofi.css"],
+            ["wofi", "--normal-window", "--dmenu", "--prompt", "Switch to window", "--style", "/home/pkos/.config/pk-os/wofi.css"],
             input=menu, text=True, capture_output=True, check=False,
         )
         if selected.returncode != 0 or not selected.stdout.strip():

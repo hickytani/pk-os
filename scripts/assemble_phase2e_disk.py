@@ -222,11 +222,43 @@ def main():
             REPO_ROOT / "shell" / "apps" / "pk-control-center.desktop",
             applications_dir / "pk-control-center.desktop",
         )
-        for app in ("pk-window-switcher", "pk-workspace-switcher", "pk-control-center", "pk-panel-status"):
+        shutil.copy2(REPO_ROOT / "shell" / "apps" / "pk-assistant.desktop", applications_dir / "pk-assistant.desktop")
+        for app in ("pk-window-switcher", "pk-workspace-switcher", "pk-control-center", "pk-panel-status", "pk-desktop-surface"):
             target = MNT_ROOT / "usr" / "bin" / app
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(REPO_ROOT / "shell" / "apps" / app, target)
             target.chmod(0o755)
+
+        wallpaper_dir = MNT_ROOT / "usr" / "share" / "pk-os" / "wallpaper"
+        wallpaper_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(REPO_ROOT / "shell" / "assets" / "pk-wallpaper.png", wallpaper_dir / "pk-wallpaper.png")
+        shutil.copy2(REPO_ROOT / "shell" / "assets" / "pk-wallpaper-light.png", wallpaper_dir / "pk-wallpaper-light.png")
+        for filename, target in (
+            ("mako.conf", MNT_ROOT / "etc" / "xdg" / "mako" / "config"),
+            ("foot.ini", MNT_ROOT / "etc" / "xdg" / "foot" / "foot.ini"),
+        ):
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(REPO_ROOT / "shell" / "src" / "compositor" / filename, target)
+        mako_home = MNT_ROOT / "home" / "pkos" / ".config" / "mako"
+        mako_home.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(REPO_ROOT / "shell" / "src" / "compositor" / "mako.conf", mako_home / "config")
+        desktop_config = MNT_ROOT / "home" / "pkos" / ".config" / "pk-os"
+        desktop_config.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(REPO_ROOT / "shell" / "src" / "compositor" / "sway" / "wofi.css", desktop_config / "wofi.css")
+        (desktop_config / "sway-theme.conf").write_text(
+            "set $pk_bg #0d1115\nset $pk_surface #141b20\nset $pk_raised #1a2429\n"
+            "set $pk_border #2a373c\nset $pk_focus #83e1da\nset $pk_text #ecf1ef\nset $pk_muted #a4b0b7\nset $pk_accent #70d7cf\n",
+            encoding="utf-8",
+        )
+        run_cmd(["chown", "-R", "1000:1000", str(MNT_ROOT / "home" / "pkos" / ".config")], "Setting PK desktop configuration ownership")
+
+        hidden_apps = MNT_ROOT / "usr" / "local" / "share" / "applications"
+        hidden_apps.mkdir(parents=True, exist_ok=True)
+        for app_id in ("foot", "xterm"):
+            (hidden_apps / f"{app_id}.desktop").write_text(
+                f"[Desktop Entry]\nType=Application\nName={app_id} (internal)\nNoDisplay=true\n",
+                encoding="utf-8",
+            )
 
         # Create persistent state directory for context engine & intelligence
         pkos_var = MNT_ROOT / "var" / "lib" / "pk-os"
@@ -246,9 +278,14 @@ def main():
         shutil.copy2(REPO_ROOT / "shell" / "src" / "compositor" / "sway" / "wofi.css", sway_config / "wofi.css")
         if args.session == "sway":
             required = [
-                "usr/bin/sway", "usr/bin/swaybar", "usr/bin/wofi", "usr/bin/xterm", "usr/bin/foot", "usr/bin/pk-terminal",
+                "usr/bin/sway", "usr/bin/swaybar", "usr/bin/swaybg", "usr/bin/wofi", "usr/bin/mako", "usr/bin/makoctl",
+                "usr/bin/xterm", "usr/bin/foot", "usr/bin/pk-terminal", "usr/bin/pk-desktop-surface",
                 "usr/bin/pk-window-switcher", "usr/bin/pk-workspace-switcher", "usr/bin/pk-control-center", "usr/bin/pk-panel-status",
-                "usr/share/applications/pk-control-center.desktop",
+                "usr/share/applications/pk-control-center.desktop", "usr/share/applications/pk-assistant.desktop",
+                "usr/local/share/applications/foot.desktop", "usr/local/share/applications/xterm.desktop",
+                "usr/share/pk-os/wallpaper/pk-wallpaper.png", "usr/share/pk-os/wallpaper/pk-wallpaper-light.png",
+                "etc/xdg/mako/config", "etc/xdg/foot/foot.ini", "home/pkos/.config/pk-os/sway-theme.conf",
+                "usr/bin/dbus-run-session",
                 "etc/pk-os/sway/config", "etc/pk-os/sway/wofi.css",
             ]
             missing = [path for path in required if not (MNT_ROOT / path).is_file()]

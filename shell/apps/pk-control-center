@@ -1,2 +1,3 @@
 #!/bin/sh
-exec /usr/bin/python3 -m shell.launcher
+# Backward-compatible command; the old dashboard is no longer the desktop.
+exec /usr/bin/pk-desktop-surface settings "$@"

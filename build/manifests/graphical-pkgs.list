@@ -16,9 +16,13 @@
 # Wayland compositor
 cage
 sway
+swaybg
 foot
 wofi
 xterm
+mako-notifier
+gir1.2-gtklayershell-0.1
+libnotify-bin
 
 # Wayland protocol libraries
 libwayland-client0
@@ -50,6 +54,7 @@ xfonts-base
 # Font stack for PK-Shell design system
 fonts-noto-core
 fonts-liberation
+fonts-dejavu-core
 
 # PK-Shell & pk-intelligenced runtime
 python3
@@ -61,7 +66,6 @@ libgtk-3-0
 
 # Notification bus (libnotify consumer for future notification daemon)
 libnotify4
-notification-daemon
 
 # Audio (PipeWire — future PK Intelligence microphone access)
 pipewire

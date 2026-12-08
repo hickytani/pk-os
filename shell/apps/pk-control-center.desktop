@@ -1,8 +1,9 @@
 [Desktop Entry]
 Type=Application
-Name=PK Control Center
-Comment=Assistant, session status and system controls
+Name=PK Settings
+Comment=Appearance and desktop session settings
 Exec=pk-control-center
-Icon=preferences-system
+Icon=preferences-desktop
 Terminal=false
 Categories=Settings;System;
+StartupWMClass=com.pkos.desktop.settings

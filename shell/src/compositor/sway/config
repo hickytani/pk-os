@@ -1,6 +1,15 @@
 # PK-OS first multi-window session. This config is deliberately opt-in while
 # the Sway image and two-client lifecycle are being accepted.
 set $mod Mod4
+set $pk_bg #0d1115
+set $pk_surface #141b20
+set $pk_raised #1a2429
+set $pk_border #2a373c
+set $pk_focus #83e1da
+set $pk_text #ecf1ef
+set $pk_muted #a4b0b7
+set $pk_accent #70d7cf
+include /home/pkos/.config/pk-os/sway-theme.conf
 
 font pango:Inter 10
 default_border normal 3
@@ -13,7 +22,7 @@ floating_modifier $mod normal
 
 # Sway is the desktop compositor. Keep the workspace clear on login; the
 # GTK control center is available on demand with Mod+comma.
-output * bg #0d1115 solid_color
+output * bg /usr/share/pk-os/wallpaper/pk-wallpaper.png fill
 
 bar {
     position top
@@ -24,13 +33,13 @@ bar {
     binding_mode_indicator yes
     status_command /usr/bin/pk-panel-status
     colors {
-        background #141b20
-        statusline #ecf1ef
-        separator #2a373c
-        focused_workspace #70d7cf #1a2429 #0d1115
-        active_workspace #202d32 #141b20 #ecf1ef
-        inactive_workspace #141b20 #141b20 #a4b0b7
-        urgent_workspace #e88287 #e88287 #0d1115
+        background $pk_surface
+        statusline $pk_text
+        separator $pk_border
+        focused_workspace $pk_accent $pk_raised $pk_bg
+        active_workspace $pk_raised $pk_surface $pk_text
+        inactive_workspace $pk_surface $pk_surface $pk_muted
+        urgent_workspace #e88287 #e88287 $pk_bg
     }
 }
 
@@ -39,7 +48,11 @@ bindsym --no-repeat $mod+Return exec /usr/bin/pk-terminal
 bindsym $mod+d exec wofi --normal-window --show drun --style /etc/pk-os/sway/wofi.css
 bindsym $mod+Tab exec /usr/bin/pk-window-switcher
 bindsym $mod+grave exec /usr/bin/pk-workspace-switcher
-bindsym $mod+comma exec /usr/bin/pk-control-center
+bindsym $mod+comma exec /usr/bin/pk-desktop-surface settings
+bindsym $mod+u exec /usr/bin/pk-desktop-surface quick
+bindsym $mod+n exec /usr/bin/pk-desktop-surface notifications
+bindsym $mod+a exec /usr/bin/pk-desktop-surface assistant
+bindsym $mod+Shift+F10 exec /usr/bin/pk-desktop-surface desktop-menu
 bindsym $mod+Shift+Return exec xterm -bg '#0d1115' -fg '#ecf1ef' -fa monospace -fs 10
 bindsym $mod+q kill
 bindsym $mod+f fullscreen toggle
@@ -79,8 +92,14 @@ bindsym $mod+Shift+2 move container to workspace $ws2
 bindsym $mod+Shift+3 move container to workspace $ws3
 bindsym $mod+Shift+4 move container to workspace $ws4
 
+# The top strip carries workspace/system state; the bottom layer-shell dock
+# owns application pins and running indicators to avoid duplicate task lists.
+exec mako
+exec /usr/bin/pk-desktop-surface dock
+
 # Allow the PK shell to use compositor fullscreen and keep shell windows
 # reachable by their actual Wayland app_id/title.
 for_window [app_id="pk-shell"] border normal 3
-for_window [title="PK-OS Control Center"] floating enable, resize set 760 620, move position center
+for_window [title="PK Settings"] floating enable, resize set 440 570, move position center
+for_window [title="Hey PK"] floating enable, resize set 450 540, move position center
 for_window [app_id="wofi"] floating enable, resize set 640 400, move position center

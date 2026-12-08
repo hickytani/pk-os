@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Hey PK
+Comment=Open the PK-OS text assistant
+Exec=pk-desktop-surface assistant
+Icon=help-browser
+Terminal=false
+Categories=Utility;Accessibility;
+StartupNotify=true
+StartupWMClass=com.pkos.desktop.assistant

@@ -1,116 +1,128 @@
 #!/usr/bin/python3
-"""Swaybar task strip backed by the live Sway tree and focus state."""
+"""Swaybar's live PK control strip; state comes from guest services only."""
 
 from __future__ import annotations
 
 import json
 import os
 import select
+import shutil
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 
-def windows_from_tree(node, workspace=""):
-    if node.get("type") == "workspace":
-        workspace = node.get("name", workspace)
-    if node.get("type") == "con" and (node.get("app_id") or node.get("window_properties")):
-        title = " ".join((node.get("name") or "Untitled window").split())
-        app = node.get("app_id") or node.get("window_properties", {}).get("class") or "Application"
-        yield {
-            "id": int(node["id"]),
-            "label": f"{app}: {title}",
-            "focused": bool(node.get("focused")),
-            "workspace": workspace,
-        }
-    for child in node.get("nodes", []) + node.get("floating_nodes", []):
-        yield from windows_from_tree(child, workspace)
+def _run(argv: list[str]) -> str:
+    try:
+        result = subprocess.run(argv, capture_output=True, text=True, timeout=1.5, check=False)
+        return result.stdout.strip() if result.returncode == 0 else ""
+    except (OSError, subprocess.SubprocessError):
+        return ""
 
 
-def status_blocks(tree, now=None):
-    blocks = [{
-        "name": "launcher",
-        "instance": "pk",
-        "full_text": "  PK  ",
-        "short_text": " PK ",
-        "separator": False,
-        "markup": "none",
-        "background": "#70d7cf",
-        "color": "#0d1115",
-    }]
-    for window in windows_from_tree(tree):
-        label = window["label"]
-        if len(label) > 26:
-            label = label[:23].rstrip() + "..."
-        block = {
-            "name": "window",
-            "instance": str(window["id"]),
-            "full_text": f"  {label}  ",
-            "short_text": f"  {label[:14]}  ",
-            "separator": False,
-            "markup": "none",
-            "background": "#70d7cf" if window["focused"] else "#1a2429",
-            "color": "#0d1115" if window["focused"] else "#ecf1ef",
-        }
-        blocks.append(block)
-    stamp = time.strftime("%a %d %b  %H:%M", time.localtime(now))
-    blocks.append({"name": "clock", "full_text": f"  {stamp}  ", "separator": False})
+def system_blocks(now: float | None = None) -> list[dict]:
+    try:
+        theme = json.loads((Path.home() / ".config/pk-os/desktop.json").read_text(encoding="utf-8")).get("theme", "dark")
+    except (OSError, ValueError, TypeError):
+        theme = "dark"
+    light = theme == "light"
+    accent = "#087f79" if light else "#70d7cf"
+    foreground = "#17211f" if light else "#0d1115"
+    surface = "#ffffff" if light else "#1a2429"
+    blocks = [{"name": "launcher", "full_text": "  PK  ", "separator": False,
+               "background": accent, "color": foreground}]
+
+    if shutil.which("nmcli"):
+        connection = _run(["nmcli", "-t", "-f", "CONNECTIVITY", "general"])
+        network = f"Net · {connection or 'unknown'}"
+    else:
+        network = "Net · unavailable"
+    blocks.append({"name": "network", "full_text": f"  {network}  ", "separator": False})
+
+    if shutil.which("wpctl") and _run(["wpctl", "inspect", "@DEFAULT_AUDIO_SINK@"]):
+        volume = _run(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"])
+        audio = f"Audio · {volume.removeprefix('Volume:').strip()}" if volume else "Audio · unavailable"
+    else:
+        audio = "Audio · unavailable"
+    blocks.append({"name": "audio", "full_text": f"  {audio}  ", "separator": False})
+
+    if shutil.which("wpctl") and _run(["wpctl", "inspect", "@DEFAULT_AUDIO_SOURCE@"]):
+        mic = "Mic · ready"
+    else:
+        mic = "Mic · unavailable"
+    blocks.append({"name": "microphone", "full_text": f"  {mic}  ", "separator": False})
+
+    batteries = []
+    try:
+        for entry in os.scandir("/sys/class/power_supply"):
+            if os.path.isfile(os.path.join(entry.path, "capacity")):
+                with open(os.path.join(entry.path, "capacity"), encoding="ascii") as file:
+                    batteries.append(file.read().strip() + "%")
+    except OSError:
+        pass
+    power = f"Battery · {', '.join(batteries)}" if batteries else "AC power"
+    blocks.append({"name": "power", "full_text": f"  {power}  ", "separator": False})
+
+    if shutil.which("makoctl"):
+        mode = _run(["makoctl", "mode"])
+        dnd = "do-not-disturb" in mode
+        blocks.append({"name": "notifications", "full_text": "  ◉ DND  " if dnd else "  ◉  ",
+                       "separator": False, "background": "#e4b66b" if dnd else surface})
+    else:
+        blocks.append({"name": "notifications", "full_text": "  ◉ !  ", "separator": False})
+
+    blocks.append({"name": "quick", "full_text": "  Controls  ", "separator": False})
+    blocks.append({"name": "assistant", "full_text": "  Hey PK  ", "separator": False})
+    blocks.append({"name": "calendar", "full_text": f"  {time.strftime('%a %d %b  %H:%M', time.localtime(now))}  ", "separator": False})
     return blocks
 
 
-def query_tree():
-    raw = subprocess.check_output(["swaymsg", "-r", "-t", "get_tree"], text=True, timeout=2)
-    return json.loads(raw)
+def activate(name: str) -> None:
+    mode = {"launcher": "launcher", "quick": "quick", "network": "quick", "audio": "quick",
+            "microphone": "quick", "notifications": "notifications",
+            "calendar": "calendar", "assistant": "assistant", "menu": "desktop-menu", "power": "settings"}.get(name)
+    if mode:
+        subprocess.Popen(["pk-desktop-surface", mode], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, start_new_session=True)
+    elif name == "dnd":
+        current = _run(["makoctl", "mode"])
+        command = ["makoctl", "mode", "-r" if "do-not-disturb" in current else "-a", "do-not-disturb"]
+        subprocess.run(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
 
 
-def focus_window(con_id):
-    if not str(con_id).isdecimal():
-        return
-    subprocess.run(["swaymsg", f"[con_id={int(con_id)}]", "focus"], check=False, timeout=2)
-
-
-def main():
+def main() -> int:
     print(json.dumps({"version": 1, "click_events": True}), flush=True)
     sys.stdout.write("[\n")
     previous = None
     next_refresh = 0.0
-    input_buffer = b""
+    buffer = b""
     while True:
-        readable, _, _ = select.select([sys.stdin.fileno()], [], [], max(0.0, next_refresh - time.monotonic()))
-        if readable:
+        ready, _, _ = select.select([sys.stdin.fileno()], [], [], max(0.0, next_refresh - time.monotonic()))
+        if ready:
             chunk = os.read(sys.stdin.fileno(), 4096)
             if not chunk:
                 return 0
-            input_buffer += chunk
-            while b"\n" in input_buffer:
-                line, input_buffer = input_buffer.split(b"\n", 1)
+            buffer += chunk
+            while b"\n" in buffer:
+                line, buffer = buffer.split(b"\n", 1)
                 try:
                     click = json.loads(line)
-                    if click.get("name") == "window" and click.get("button") in (1, 0):
-                        focus_window(click.get("instance", ""))
-                    elif click.get("name") == "launcher" and click.get("button") in (1, 0):
-                        subprocess.Popen(
-                            ["wofi", "--normal-window", "--show", "drun", "--style", "/etc/pk-os/sway/wofi.css"],
-                            stdin=subprocess.DEVNULL,
-                            stdout=subprocess.DEVNULL,
-                            stderr=subprocess.DEVNULL,
-                            start_new_session=True,
-                        )
+                    name = click.get("name", "")
+                    if name == "notifications" and click.get("button") == 2:
+                        activate("dnd")
+                    else:
+                        activate(name)
                 except (json.JSONDecodeError, OSError, subprocess.SubprocessError):
                     continue
             continue
-        try:
-            blocks = status_blocks(query_tree())
-            encoded = json.dumps(blocks, ensure_ascii=False, separators=(",", ":"))
-            if encoded != previous:
-                # swaybar consumes each complete status array as it arrives;
-                # the comma terminates the array item in its infinite stream.
-                sys.stdout.write(encoded + ",\n")
-                sys.stdout.flush()
-                previous = encoded
-        except (OSError, ValueError, subprocess.SubprocessError):
-            pass
-        next_refresh = time.monotonic() + 5.0
+        blocks = system_blocks()
+        encoded = json.dumps(blocks, ensure_ascii=False, separators=(",", ":"))
+        if encoded != previous:
+            sys.stdout.write(encoded + ",\n")
+            sys.stdout.flush()
+            previous = encoded
+        next_refresh = time.monotonic() + 10.0
 
 
 if __name__ == "__main__":

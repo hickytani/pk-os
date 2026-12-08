@@ -1,0 +1,7 @@
+#!/usr/bin/python3
+"""Open a PK-OS desktop surface on the active Wayland session."""
+
+from shell.src.ui.desktop_surface import main
+
+if __name__ == "__main__":
+    raise SystemExit(main())

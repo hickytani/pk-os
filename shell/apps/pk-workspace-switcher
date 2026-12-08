@@ -1,28 +1,77 @@
 #!/usr/bin/python3
-"""Select an existing workspace from the live Sway IPC workspace list."""
+"""Switch, create and move windows among live Sway workspaces."""
 
 import json
+import re
 import subprocess
 import sys
+
+
+STYLE = "/home/pkos/.config/pk-os/wofi.css"
+CREATE = "＋  Create a workspace…"
+MOVE = "↗  Move focused window to…"
+
+
+def windows_from_tree(node, workspace=""):
+    if node.get("type") == "workspace":
+        workspace = node.get("name", workspace)
+    if node.get("type") == "con" and (node.get("app_id") or node.get("window_properties")):
+        yield {"id": int(node["id"]), "title": node.get("name") or "Untitled window",
+               "focused": bool(node.get("focused")), "workspace": workspace}
+    for child in node.get("nodes", []) + node.get("floating_nodes", []):
+        yield from windows_from_tree(child, workspace)
+
+
+def workspace_entries(workspaces, windows):
+    counts = {}
+    for window in windows:
+        counts[window["workspace"]] = counts.get(window["workspace"], 0) + 1
+    return [f"{'●' if item.get('focused') else '○'}  {item['name']}   ·   {counts.get(item['name'], 0)} windows"
+            for item in workspaces]
+
+
+def valid_workspace_name(name):
+    return bool(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,31}", name.strip()))
+
+
+def choose(prompt, options):
+    result = subprocess.run(["wofi", "--normal-window", "--dmenu", "--prompt", prompt, "--style", STYLE],
+                            input="\n".join(options), text=True, capture_output=True, check=False)
+    return result.stdout.strip() if result.returncode == 0 else ""
+
+
+def sway(command):
+    return subprocess.run(["swaymsg", command], text=True, capture_output=True, check=False)
 
 
 def main():
     try:
         workspaces = json.loads(subprocess.check_output(["swaymsg", "-r", "-t", "get_workspaces"], text=True))
+        tree = json.loads(subprocess.check_output(["swaymsg", "-r", "-t", "get_tree"], text=True))
+        windows = list(windows_from_tree(tree))
         names = [item["name"] for item in workspaces]
-        if not names:
+        options = workspace_entries(workspaces, windows) + [CREATE]
+        focused = next((item for item in windows if item["focused"]), None)
+        if focused:
+            options.insert(0, MOVE)
+        selected = choose("PK Workspaces", options)
+        if not selected:
             return 0
-        selected = subprocess.run(
-            ["wofi", "--normal-window", "--dmenu", "--prompt", "Switch workspace", "--style", "/etc/pk-os/sway/wofi.css"],
-            input="\n".join(names), text=True, capture_output=True, check=False,
-        )
-        name = selected.stdout.strip()
-        if selected.returncode != 0 or not name:
-            return 0
+        if selected == CREATE:
+            name = choose("Name this workspace", [])
+            if not valid_workspace_name(name):
+                print("Workspace name must be 1–32 letters, numbers, spaces, periods, underscores or hyphens.", file=sys.stderr)
+                return 2 if name else 0
+            return 0 if sway(f'workspace "{name.strip()}"').returncode == 0 else 1
+        if selected == MOVE:
+            target = choose("Move focused window to", names)
+            if target not in names or not focused:
+                return 0
+            return 0 if sway(f'[con_id={focused["id"]}] move container to workspace "{target}"').returncode == 0 else 1
+        name = selected.split(" · ", 1)[0].strip().split("  ", 1)[-1]
         if name not in names:
             return 2
-        subprocess.run(["swaymsg", "workspace", name], check=True)
-        return 0
+        return 0 if sway(f'workspace "{name}"').returncode == 0 else 1
     except (OSError, subprocess.CalledProcessError, ValueError, json.JSONDecodeError) as error:
         print(f"PK workspace switcher: {error}", file=sys.stderr)
         return 1
