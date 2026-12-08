@@ -231,6 +231,16 @@ if [ "${WITH_GRAPHICAL}" = true ]; then
     "${ROOTFS_CHROOT}/usr/bin/pk-terminal"
   install -D -m 0644 "${REPO_ROOT}/shell/apps/pk-terminal.desktop" \
     "${ROOTFS_CHROOT}/usr/share/applications/pk-terminal.desktop"
+  install -D -m 0755 "${REPO_ROOT}/shell/apps/pk-window-switcher" \
+    "${ROOTFS_CHROOT}/usr/bin/pk-window-switcher"
+  install -D -m 0755 "${REPO_ROOT}/shell/apps/pk-workspace-switcher" \
+    "${ROOTFS_CHROOT}/usr/bin/pk-workspace-switcher"
+  install -D -m 0755 "${REPO_ROOT}/shell/apps/pk-control-center" \
+    "${ROOTFS_CHROOT}/usr/bin/pk-control-center"
+  install -D -m 0755 "${REPO_ROOT}/shell/apps/pk-panel-status" \
+    "${ROOTFS_CHROOT}/usr/bin/pk-panel-status"
+  install -D -m 0644 "${REPO_ROOT}/shell/apps/pk-control-center.desktop" \
+    "${ROOTFS_CHROOT}/usr/share/applications/pk-control-center.desktop"
 
   echo "  [OK] Cage default and opt-in Sway session units installed."
 fi

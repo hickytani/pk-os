@@ -1,0 +1,44 @@
+#!/usr/bin/python3
+"""Focus a real Sway toplevel selected by its compositor container id."""
+
+import json
+import subprocess
+import sys
+
+
+def windows_from_tree(node, workspace=""):
+    if node.get("type") == "workspace":
+        workspace = node.get("name", workspace)
+    if node.get("type") == "con" and (node.get("app_id") or node.get("window_properties")):
+        title = (node.get("name") or "Untitled window").replace("\n", " ")
+        app = node.get("app_id") or node.get("window_properties", {}).get("class") or "Application"
+        yield int(node["id"]), f"{app} — {title}  ·  {workspace}"
+    for child in node.get("nodes", []) + node.get("floating_nodes", []):
+        yield from windows_from_tree(child, workspace)
+
+
+def main():
+    try:
+        tree = json.loads(subprocess.check_output(["swaymsg", "-r", "-t", "get_tree"], text=True))
+        entries = list(windows_from_tree(tree))
+        if not entries:
+            return 0
+        menu = "\n".join(f"{con_id}\t{label}" for con_id, label in entries)
+        selected = subprocess.run(
+            ["wofi", "--normal-window", "--dmenu", "--prompt", "Switch to window", "--style", "/etc/pk-os/sway/wofi.css"],
+            input=menu, text=True, capture_output=True, check=False,
+        )
+        if selected.returncode != 0 or not selected.stdout.strip():
+            return 0
+        con_id = selected.stdout.split("\t", 1)[0].strip()
+        if not con_id.isdecimal() or int(con_id) not in {item[0] for item in entries}:
+            return 2
+        subprocess.run(["swaymsg", f"[con_id={con_id}]", "focus"], check=True)
+        return 0
+    except (OSError, subprocess.CalledProcessError, ValueError, json.JSONDecodeError) as error:
+        print(f"PK window switcher: {error}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

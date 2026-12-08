@@ -8,6 +8,17 @@ repeat protection, and graceful shutdown passed. Browser noVNC input and tiled
 dashboard layout remain open. See the [Prompt 1 verification record](PROMPT1-VERIFICATION-20261208.md)
 and the [27-item product inventory](PRODUCT-REQUIREMENTS-INVENTORY.md).
 
+## Prompt 2 desktop shell milestone - 2026-12-08
+
+The Sway session now starts on an uncluttered slate workspace with Swaybar,
+installed-app search, a compositor-backed running-window task strip and live
+Sway window/workspace selectors. QEMU confirmed keyboard search, real app launch,
+menu dismissal and guest shutdown. This is a partial shell
+milestone: the GTK Control Center remains the legacy dashboard, and dock pinning,
+notifications, quick settings, wallpaper, assistant redesign, broader window
+acceptance and the 20-state visual suite remain open. See the
+[Prompt 2 verification record](PROMPT2-DESKTOP-REDESIGN-20261208.md).
+
 ## Guarded exact-image follow-up — 2026-11-04
 
 Base commit `eec7b95eacf39a9fce676a61b831ff13056b1123`, branch `main`, with

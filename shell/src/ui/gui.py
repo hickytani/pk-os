@@ -624,7 +624,7 @@ if GTK_AVAILABLE:
         """Native GTK3 Wayland window running inside cage(1)."""
 
         def __init__(self, on_shutdown: Optional[Any] = None) -> None:
-            super().__init__(title="PK-OS Desktop Shell")
+            super().__init__(title="PK-OS Control Center")
             gtk_settings = Gtk.Settings.get_default()
             if gtk_settings:
                 gtk_settings.set_property("gtk-application-prefer-dark-theme", True)

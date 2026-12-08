@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=PK Control Center
+Comment=Assistant, session status and system controls
+Exec=pk-control-center
+Icon=preferences-system
+Terminal=false
+Categories=Settings;System;

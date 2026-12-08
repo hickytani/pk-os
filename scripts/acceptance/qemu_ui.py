@@ -27,6 +27,7 @@ KEYSYMS = {
     "escape": 0xFF1B,
     "space": 0x20,
     "backspace": 0xFF08,
+    "grave": 0x0060,
     "alt": 0xFFE9,
     "ctrl": 0xFFE3,
     "shift": 0xFFE1,

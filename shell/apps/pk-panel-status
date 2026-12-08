@@ -1,0 +1,117 @@
+#!/usr/bin/python3
+"""Swaybar task strip backed by the live Sway tree and focus state."""
+
+from __future__ import annotations
+
+import json
+import os
+import select
+import subprocess
+import sys
+import time
+
+
+def windows_from_tree(node, workspace=""):
+    if node.get("type") == "workspace":
+        workspace = node.get("name", workspace)
+    if node.get("type") == "con" and (node.get("app_id") or node.get("window_properties")):
+        title = " ".join((node.get("name") or "Untitled window").split())
+        app = node.get("app_id") or node.get("window_properties", {}).get("class") or "Application"
+        yield {
+            "id": int(node["id"]),
+            "label": f"{app}: {title}",
+            "focused": bool(node.get("focused")),
+            "workspace": workspace,
+        }
+    for child in node.get("nodes", []) + node.get("floating_nodes", []):
+        yield from windows_from_tree(child, workspace)
+
+
+def status_blocks(tree, now=None):
+    blocks = [{
+        "name": "launcher",
+        "instance": "pk",
+        "full_text": "  PK  ",
+        "short_text": " PK ",
+        "separator": False,
+        "markup": "none",
+        "background": "#70d7cf",
+        "color": "#0d1115",
+    }]
+    for window in windows_from_tree(tree):
+        label = window["label"]
+        if len(label) > 26:
+            label = label[:23].rstrip() + "..."
+        block = {
+            "name": "window",
+            "instance": str(window["id"]),
+            "full_text": f"  {label}  ",
+            "short_text": f"  {label[:14]}  ",
+            "separator": False,
+            "markup": "none",
+            "background": "#70d7cf" if window["focused"] else "#1a2429",
+            "color": "#0d1115" if window["focused"] else "#ecf1ef",
+        }
+        blocks.append(block)
+    stamp = time.strftime("%a %d %b  %H:%M", time.localtime(now))
+    blocks.append({"name": "clock", "full_text": f"  {stamp}  ", "separator": False})
+    return blocks
+
+
+def query_tree():
+    raw = subprocess.check_output(["swaymsg", "-r", "-t", "get_tree"], text=True, timeout=2)
+    return json.loads(raw)
+
+
+def focus_window(con_id):
+    if not str(con_id).isdecimal():
+        return
+    subprocess.run(["swaymsg", f"[con_id={int(con_id)}]", "focus"], check=False, timeout=2)
+
+
+def main():
+    print(json.dumps({"version": 1, "click_events": True}), flush=True)
+    sys.stdout.write("[\n")
+    previous = None
+    next_refresh = 0.0
+    input_buffer = b""
+    while True:
+        readable, _, _ = select.select([sys.stdin.fileno()], [], [], max(0.0, next_refresh - time.monotonic()))
+        if readable:
+            chunk = os.read(sys.stdin.fileno(), 4096)
+            if not chunk:
+                return 0
+            input_buffer += chunk
+            while b"\n" in input_buffer:
+                line, input_buffer = input_buffer.split(b"\n", 1)
+                try:
+                    click = json.loads(line)
+                    if click.get("name") == "window" and click.get("button") in (1, 0):
+                        focus_window(click.get("instance", ""))
+                    elif click.get("name") == "launcher" and click.get("button") in (1, 0):
+                        subprocess.Popen(
+                            ["wofi", "--normal-window", "--show", "drun", "--style", "/etc/pk-os/sway/wofi.css"],
+                            stdin=subprocess.DEVNULL,
+                            stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL,
+                            start_new_session=True,
+                        )
+                except (json.JSONDecodeError, OSError, subprocess.SubprocessError):
+                    continue
+            continue
+        try:
+            blocks = status_blocks(query_tree())
+            encoded = json.dumps(blocks, ensure_ascii=False, separators=(",", ":"))
+            if encoded != previous:
+                # swaybar consumes each complete status array as it arrives;
+                # the comma terminates the array item in its infinite stream.
+                sys.stdout.write(encoded + ",\n")
+                sys.stdout.flush()
+                previous = encoded
+        except (OSError, ValueError, subprocess.SubprocessError):
+            pass
+        next_refresh = time.monotonic() + 5.0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

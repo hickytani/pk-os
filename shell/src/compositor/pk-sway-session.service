@@ -41,7 +41,7 @@ ExecStartPre=+/bin/chmod 0660 /dev/tty0 /dev/tty1
 ExecStartPre=+-/bin/chown -R pkos:video /dev/dri
 ExecStartPre=+-/bin/chmod 0755 /dev/dri
 ExecStartPre=+-/bin/chmod 0660 /dev/dri/card0 /dev/dri/renderD128
-ExecStart=/usr/bin/sway --debug --config /etc/pk-os/sway/config
+ExecStart=/usr/bin/sway --config /etc/pk-os/sway/config
 
 # Restart only after an unexpected compositor failure.
 Restart=on-failure

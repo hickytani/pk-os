@@ -218,6 +218,15 @@ def main():
             REPO_ROOT / "shell" / "apps" / "pk-terminal.desktop",
             applications_dir / "pk-terminal.desktop",
         )
+        shutil.copy2(
+            REPO_ROOT / "shell" / "apps" / "pk-control-center.desktop",
+            applications_dir / "pk-control-center.desktop",
+        )
+        for app in ("pk-window-switcher", "pk-workspace-switcher", "pk-control-center", "pk-panel-status"):
+            target = MNT_ROOT / "usr" / "bin" / app
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(REPO_ROOT / "shell" / "apps" / app, target)
+            target.chmod(0o755)
 
         # Create persistent state directory for context engine & intelligence
         pkos_var = MNT_ROOT / "var" / "lib" / "pk-os"
@@ -237,7 +246,9 @@ def main():
         shutil.copy2(REPO_ROOT / "shell" / "src" / "compositor" / "sway" / "wofi.css", sway_config / "wofi.css")
         if args.session == "sway":
             required = [
-                "usr/bin/sway", "usr/bin/wofi", "usr/bin/xterm", "usr/bin/foot", "usr/bin/pk-terminal",
+                "usr/bin/sway", "usr/bin/swaybar", "usr/bin/wofi", "usr/bin/xterm", "usr/bin/foot", "usr/bin/pk-terminal",
+                "usr/bin/pk-window-switcher", "usr/bin/pk-workspace-switcher", "usr/bin/pk-control-center", "usr/bin/pk-panel-status",
+                "usr/share/applications/pk-control-center.desktop",
                 "etc/pk-os/sway/config", "etc/pk-os/sway/wofi.css",
             ]
             missing = [path for path in required if not (MNT_ROOT / path).is_file()]

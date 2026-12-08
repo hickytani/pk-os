@@ -11,19 +11,40 @@ focus_follows_mouse no
 workspace_auto_back_and_forth yes
 floating_modifier $mod normal
 
-# Start the PK shell as an ordinary independently managed Wayland window.
-exec /usr/bin/python3 -m shell.launcher
+# Sway is the desktop compositor. Keep the workspace clear on login; the
+# GTK control center is available on demand with Mod+comma.
+output * bg #0d1115 solid_color
+
+bar {
+    position top
+    mode dock
+    hidden_state hide
+    workspace_buttons yes
+    strip_workspace_numbers no
+    binding_mode_indicator yes
+    status_command /usr/bin/pk-panel-status
+    colors {
+        background #141b20
+        statusline #ecf1ef
+        separator #2a373c
+        focused_workspace #70d7cf #1a2429 #0d1115
+        active_workspace #202d32 #141b20 #ecf1ef
+        inactive_workspace #141b20 #141b20 #a4b0b7
+        urgent_workspace #e88287 #e88287 #0d1115
+    }
+}
 
 # PK native terminal is a separate client, installed by the graphical image.
 bindsym --no-repeat $mod+Return exec /usr/bin/pk-terminal
-bindsym $mod+d exec wofi --show drun --style /etc/pk-os/sway/wofi.css
+bindsym $mod+d exec wofi --normal-window --show drun --style /etc/pk-os/sway/wofi.css
+bindsym $mod+Tab exec /usr/bin/pk-window-switcher
+bindsym $mod+grave exec /usr/bin/pk-workspace-switcher
+bindsym $mod+comma exec /usr/bin/pk-control-center
 bindsym $mod+Shift+Return exec xterm -bg '#0d1115' -fg '#ecf1ef' -fa monospace -fs 10
 bindsym $mod+q kill
 bindsym $mod+f fullscreen toggle
 bindsym $mod+space floating toggle
 bindsym $mod+Shift+space layout toggle split
-bindsym $mod+Tab focus next
-bindsym $mod+Shift+Tab focus prev
 bindsym $mod+m move scratchpad
 bindsym $mod+Shift+m scratchpad show
 bindsym $mod+Left focus left
@@ -45,17 +66,21 @@ bindsym $mod+r mode "resize"
 
 # Standard named workspaces. The PK shell's Main/Code/Settings views remain
 # app-level views; these commands switch actual compositor workspaces.
-set $ws1 "1: Main"
-set $ws2 "2: Code"
-set $ws3 "3: Tools"
+set $ws1 "1: Home"
+set $ws2 "2: Work"
+set $ws3 "3: Studio"
+set $ws4 "4: Focus"
 bindsym $mod+1 workspace $ws1
 bindsym $mod+2 workspace $ws2
 bindsym $mod+3 workspace $ws3
+bindsym $mod+4 workspace $ws4
 bindsym $mod+Shift+1 move container to workspace $ws1
 bindsym $mod+Shift+2 move container to workspace $ws2
 bindsym $mod+Shift+3 move container to workspace $ws3
+bindsym $mod+Shift+4 move container to workspace $ws4
 
 # Allow the PK shell to use compositor fullscreen and keep shell windows
 # reachable by their actual Wayland app_id/title.
 for_window [app_id="pk-shell"] border normal 3
-for_window [title="PK-OS Desktop Shell"] border normal 3
+for_window [title="PK-OS Control Center"] floating enable, resize set 760 620, move position center
+for_window [app_id="wofi"] floating enable, resize set 640 400, move position center

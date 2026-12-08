@@ -1,19 +1,49 @@
 """Structural and, when installed, native syntax checks for opt-in Sway."""
 
+import importlib.util
 import os
 import shutil
 import subprocess
 import tempfile
 import unittest
+from importlib.machinery import SourceFileLoader
 from pathlib import Path
 from scripts.assemble_phase2e_disk import configure_session_links, session_unit_name
 
 ROOT = Path(__file__).resolve().parents[2]
 SWAY_CONFIG = ROOT / "shell" / "src" / "compositor" / "sway" / "config"
 SWAY_UNIT = ROOT / "shell" / "src" / "compositor" / "pk-sway-session.service"
+PANEL_SPEC = importlib.util.spec_from_loader(
+    "pk_panel_status",
+    SourceFileLoader("pk_panel_status", str(ROOT / "shell" / "apps" / "pk-panel-status")),
+)
+PANEL_STATUS = importlib.util.module_from_spec(PANEL_SPEC)
+PANEL_SPEC.loader.exec_module(PANEL_STATUS)
 
 
 class TestSwaySessionPackaging(unittest.TestCase):
+    def test_panel_task_strip_uses_real_windows_and_exposes_focus_ids(self):
+        tree = {
+            "type": "root",
+            "nodes": [{
+                "type": "workspace", "name": "2: Work", "nodes": [
+                    {"type": "con", "id": 41, "app_id": "foot", "name": "~/project", "focused": True,
+                     "nodes": [], "floating_nodes": []},
+                    {"type": "con", "id": 42, "app_id": "pk-files", "name": "Files",
+                     "nodes": [], "floating_nodes": []},
+                ], "floating_nodes": [],
+            }], "floating_nodes": [],
+        }
+
+        blocks = PANEL_STATUS.status_blocks(tree, now=0)
+
+        self.assertEqual(blocks[0]["name"], "launcher")
+        self.assertEqual([block["instance"] for block in blocks[1:-1]], ["41", "42"])
+        self.assertIn("foot: ~/project", blocks[1]["full_text"])
+        self.assertEqual(blocks[1]["background"], "#70d7cf")
+        self.assertEqual(blocks[2]["background"], "#1a2429")
+        self.assertEqual(blocks[-1]["name"], "clock")
+
     @unittest.skipIf(os.name == "nt", "Creating Unix service symlinks is not privileged on Windows")
     def test_session_selection_replaces_existing_links_idempotently(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -41,7 +71,7 @@ class TestSwaySessionPackaging(unittest.TestCase):
         self.assertIn("\nsway\n", manifest)
         self.assertIn("\nwofi\n", manifest)
         self.assertIn("\nxterm\n", manifest)
-        self.assertIn("\nxfonts-base\n", manifest)
+        self.assertIn("\nfonts-noto-core\n", manifest)
         self.assertIn('OUTPUT_DIR="${PKOS_BUILD_OUTPUT_DIR:-${OUTPUT_DIR}}"', rootfs_builder)
         self.assertIn("pk-sway-session.service", rootfs_builder)
         self.assertIn('"sway" / "config"', disk_builder)
@@ -49,11 +79,21 @@ class TestSwaySessionPackaging(unittest.TestCase):
         self.assertNotIn('ln -sf /lib/systemd/system/pk-sway-session.service', rootfs_builder)
         self.assertIn('parser.add_argument("--session", choices=("cage", "sway"), default="cage"', disk_builder)
         self.assertIn('"usr/bin/wofi", "usr/bin/xterm", "usr/bin/foot", "usr/bin/pk-terminal"', disk_builder)
+        for executable in ("pk-window-switcher", "pk-workspace-switcher", "pk-control-center", "pk-panel-status"):
+            self.assertTrue((ROOT / "shell" / "apps" / executable).is_file())
+            self.assertIn(executable, disk_builder)
 
     def test_sway_config_has_real_launcher_and_second_app_shortcut(self):
         config = SWAY_CONFIG.read_text()
         css = (ROOT / "shell" / "src" / "compositor" / "sway" / "wofi.css").read_text()
-        self.assertIn("wofi --show drun", config)
+        self.assertIn("wofi --normal-window --show drun", config)
+        self.assertIn("position top", config)
+        self.assertIn("status_command /usr/bin/pk-panel-status", config)
+        self.assertIn('"click_events": True', (ROOT / "shell" / "apps" / "pk-panel-status").read_text())
+        self.assertIn("pk-window-switcher", config)
+        self.assertIn("pk-workspace-switcher", config)
+        self.assertIn('for_window [app_id="wofi"] floating enable', config)
+        self.assertNotIn("exec /usr/bin/python3 -m shell.launcher", config)
         self.assertIn("exec xterm -bg '#0d1115' -fg '#ecf1ef'", config)
         self.assertIn("#70d7cf", css)
         self.assertIn("PK_DESKTOP_SESSION=sway", SWAY_UNIT.read_text())
@@ -63,13 +103,14 @@ class TestSwaySessionPackaging(unittest.TestCase):
     def test_sway_unit_is_opt_in_and_conflicts_with_cage(self):
         unit = SWAY_UNIT.read_text()
         self.assertIn("Conflicts=pk-session.service getty@tty1.service", unit)
-        self.assertIn("ExecStart=/usr/bin/sway --debug --config /etc/pk-os/sway/config", unit)
+        self.assertIn("ExecStart=/usr/bin/sway --config /etc/pk-os/sway/config", unit)
         self.assertIn("Environment=WLR_RENDERER=pixman", unit)
         self.assertIn("StandardError=journal+console", unit)
 
-    def test_configuration_launches_shell_and_separate_terminal(self):
+    def test_compositor_desktop_and_separate_terminal_are_real_sway_features(self):
         config = SWAY_CONFIG.read_text()
-        self.assertIn("exec /usr/bin/python3 -m shell.launcher", config)
+        self.assertIn("output * bg #0d1115 solid_color", config)
+        self.assertIn("bindsym $mod+comma exec /usr/bin/pk-control-center", config)
         self.assertIn("bindsym --no-repeat $mod+Return exec /usr/bin/pk-terminal", config)
         self.assertIn("floating toggle", config)
         self.assertIn("floating_modifier $mod normal", config)

@@ -96,6 +96,14 @@ class TestRfbInput(unittest.TestCase):
             [struct.pack(">BBHI", 4, 1, 0, ord("+")), struct.pack(">BBHI", 4, 0, 0, ord("+"))],
         )
 
+    def test_named_grave_key_supports_workspace_menu_shortcut(self):
+        client = RfbInput.__new__(RfbInput)
+        client.sock = FakeSocket()
+        with patch("qemu_ui.time.sleep"):
+            client.key("super+grave")
+        events = [struct.unpack(">BBHI", event) for event in client.sock.events]
+        self.assertEqual([event[3] for event in events], [0xFFEB, 0x0060, 0x0060, 0xFFEB])
+
     def test_type_text_supports_mixed_case_digits_spaces_and_punctuation(self):
         client = RfbInput.__new__(RfbInput)
         client.sock = FakeSocket()

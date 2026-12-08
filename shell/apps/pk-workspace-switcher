@@ -1,0 +1,32 @@
+#!/usr/bin/python3
+"""Select an existing workspace from the live Sway IPC workspace list."""
+
+import json
+import subprocess
+import sys
+
+
+def main():
+    try:
+        workspaces = json.loads(subprocess.check_output(["swaymsg", "-r", "-t", "get_workspaces"], text=True))
+        names = [item["name"] for item in workspaces]
+        if not names:
+            return 0
+        selected = subprocess.run(
+            ["wofi", "--normal-window", "--dmenu", "--prompt", "Switch workspace", "--style", "/etc/pk-os/sway/wofi.css"],
+            input="\n".join(names), text=True, capture_output=True, check=False,
+        )
+        name = selected.stdout.strip()
+        if selected.returncode != 0 or not name:
+            return 0
+        if name not in names:
+            return 2
+        subprocess.run(["swaymsg", "workspace", name], check=True)
+        return 0
+    except (OSError, subprocess.CalledProcessError, ValueError, json.JSONDecodeError) as error:
+        print(f"PK workspace switcher: {error}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
