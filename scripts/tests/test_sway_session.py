@@ -53,6 +53,11 @@ class TestSwaySessionPackaging(unittest.TestCase):
         popen.assert_called_once()
         self.assertEqual(popen.call_args.args[0], ["/usr/bin/pk-desktop-surface", "quick"])
 
+    def test_panel_power_item_opens_native_settings(self):
+        with patch.object(PANEL_STATUS.subprocess, "Popen") as popen, patch.object(PANEL_STATUS, "_log_input"):
+            PANEL_STATUS.activate("power")
+        self.assertEqual(popen.call_args.args[0], ["/usr/bin/pk-settings"])
+
     def test_notification_middle_click_toggles_real_dnd_backend(self):
         with patch.object(PANEL_STATUS, "_run", return_value=""), \
              patch.object(PANEL_STATUS.subprocess, "run") as run, \
@@ -91,8 +96,10 @@ class TestSwaySessionPackaging(unittest.TestCase):
         self.assertIn("\nfonts-dejavu-core\n", manifest)
         self.assertIn("\nmako-notifier\n", manifest)
         self.assertIn("\ngir1.2-gtklayershell-0.1\n", manifest)
+        self.assertIn("\nnano\n", (ROOT / "build" / "manifests" / "base-pkgs.list").read_text())
         self.assertIn('OUTPUT_DIR="${PKOS_BUILD_OUTPUT_DIR:-${OUTPUT_DIR}}"', rootfs_builder)
         self.assertIn("pk-sway-session.service", rootfs_builder)
+        self.assertIn('chown -R 1000:1000 "${ROOTFS_CHROOT}/home/pkos"', rootfs_builder)
         self.assertIn('"sway" / "config"', disk_builder)
         self.assertIn('ln -sf /lib/systemd/system/pk-session.service', rootfs_builder)
         self.assertNotIn('ln -sf /lib/systemd/system/pk-sway-session.service', rootfs_builder)
@@ -102,9 +109,14 @@ class TestSwaySessionPackaging(unittest.TestCase):
         self.assertIn('"usr/bin/foot", "usr/bin/pk-terminal"', disk_builder)
         self.assertIn('("debian-uxterm", "footclient", "foot-server")', disk_builder)
         self.assertNotIn('for app_id in ("foot", "xterm")', disk_builder)
-        for executable in ("pk-window-switcher", "pk-workspace-switcher", "pk-control-center", "pk-panel-status", "pk-desktop-surface"):
+        for executable in ("pk-window-switcher", "pk-workspace-switcher", "pk-control-center", "pk-panel-status", "pk-desktop-surface",
+                           "pk-files", "pk-settings", "pk-system-monitor", "pk-store", "pk-text-editor"):
             self.assertTrue((ROOT / "shell" / "apps" / executable).is_file())
             self.assertIn(executable, disk_builder)
+        for entry in ("pk-files.desktop", "pk-control-center.desktop", "pk-system-monitor.desktop", "pk-store.desktop",
+                      "pk-text-editor.desktop"):
+            self.assertTrue((ROOT / "shell" / "apps" / entry).is_file())
+            self.assertIn(entry, rootfs_builder)
 
     def test_sway_config_has_real_launcher_and_second_app_shortcut(self):
         config = SWAY_CONFIG.read_text()
@@ -117,6 +129,7 @@ class TestSwaySessionPackaging(unittest.TestCase):
         self.assertIn("pk-workspace-switcher", config)
         self.assertIn("pk-desktop-surface dock", config)
         self.assertIn("pk-desktop-surface quick", config)
+        self.assertIn("exec /usr/bin/pk-settings", config)
         self.assertIn("pk-desktop-surface assistant", config)
         self.assertIn('for_window [app_id="wofi"] floating enable', config)
         self.assertNotIn("exec /usr/bin/python3 -m shell.launcher", config)
@@ -136,7 +149,7 @@ class TestSwaySessionPackaging(unittest.TestCase):
     def test_compositor_desktop_and_separate_terminal_are_real_sway_features(self):
         config = SWAY_CONFIG.read_text()
         self.assertIn("output * bg /usr/share/pk-os/wallpaper/pk-wallpaper.png fill", config)
-        self.assertIn("bindsym $mod+comma exec /usr/bin/pk-desktop-surface settings", config)
+        self.assertIn("bindsym $mod+comma exec /usr/bin/pk-settings", config)
         self.assertIn("bindsym --no-repeat $mod+Return exec /usr/bin/pk-terminal", config)
         self.assertIn("floating toggle", config)
         self.assertIn("floating_modifier $mod normal", config)

@@ -99,9 +99,10 @@ def activate(name: str) -> None:
             "calendar": "calendar", "assistant": "assistant", "menu": "desktop-menu", "power": "settings"}.get(name)
     if mode:
         try:
-            process = subprocess.Popen(["/usr/bin/pk-desktop-surface", mode], stdin=subprocess.DEVNULL,
+            command = ["/usr/bin/pk-settings"] if name == "power" else ["/usr/bin/pk-desktop-surface", mode]
+            process = subprocess.Popen(command, stdin=subprocess.DEVNULL,
                                        stdout=subprocess.DEVNULL, start_new_session=True)
-            _log_input(f"panel click {name!r} launched {mode!r} pid={process.pid}")
+            _log_input(f"panel click {name!r} launched {command[0]!r} pid={process.pid}")
         except OSError as error:
             _log_input(f"panel click {name!r} failed to launch {mode!r}: {error}")
     elif name == "dnd":

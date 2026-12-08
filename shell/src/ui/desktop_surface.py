@@ -736,8 +736,9 @@ if GTK_AVAILABLE:
         title.get_style_context().add_class("pk-title")
         body.pack_start(title, False, False, 4)
         for label, mode in (("Applications", "launcher"), ("Quick settings", "quick"), ("Notifications", "notifications"),
-                            ("Hey PK", "assistant"), ("Calendar", "calendar"), ("Appearance and display", "settings")):
-            body.pack_start(_button(label, lambda _b, m=mode: subprocess.Popen(["pk-desktop-surface", m], start_new_session=True)), False, False, 0)
+                            ("Hey PK", "assistant"), ("Calendar", "calendar"), ("Appearance and display", "native-settings")):
+            command = ["pk-settings"] if mode == "native-settings" else ["pk-desktop-surface", mode]
+            body.pack_start(_button(label, lambda _b, argv=command: subprocess.Popen(argv, start_new_session=True)), False, False, 0)
         _wrap(window, body)
         return window
 

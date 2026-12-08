@@ -222,6 +222,33 @@ def main():
             REPO_ROOT / "shell" / "apps" / "pk-control-center.desktop",
             applications_dir / "pk-control-center.desktop",
         )
+        for app in ("pk-files", "pk-settings", "pk-system-monitor", "pk-store"):
+            target = MNT_ROOT / "usr" / "bin" / app
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(REPO_ROOT / "shell" / "apps" / app, target)
+            target.chmod(0o755)
+            desktop = REPO_ROOT / "shell" / "apps" / f"{app}.desktop"
+            if desktop.is_file():
+                shutil.copy2(desktop, applications_dir / desktop.name)
+        text_editor = MNT_ROOT / "usr" / "bin" / "pk-text-editor"
+        shutil.copy2(REPO_ROOT / "shell" / "apps" / "pk-text-editor", text_editor)
+        text_editor.chmod(0o755)
+        shutil.copy2(REPO_ROOT / "shell" / "apps" / "pk-text-editor.desktop",
+                     applications_dir / "pk-text-editor.desktop")
+        mimeapps = MNT_ROOT / "home" / "pkos" / ".config" / "mimeapps.list"
+        mimeapps.parent.mkdir(parents=True, exist_ok=True)
+        mimeapps.write_text(
+            "[Default Applications]\ntext/plain=pk-text-editor.desktop\ntext/markdown=pk-text-editor.desktop\n"
+            "text/x-log=pk-text-editor.desktop\napplication/json=pk-text-editor.desktop\n"
+            "application/xml=pk-text-editor.desktop\n\n[Added Associations]\n"
+            "text/plain=pk-text-editor.desktop;\ntext/markdown=pk-text-editor.desktop;\n"
+            "text/x-log=pk-text-editor.desktop;\napplication/json=pk-text-editor.desktop;\n"
+            "application/xml=pk-text-editor.desktop;\n",
+            encoding="utf-8",
+        )
+        run_cmd(["chown", "1000:1000", str(mimeapps)], "Setting text editor association ownership")
+        shutil.copy2(REPO_ROOT / "shell" / "apps" / "pk-control-center.desktop",
+                     applications_dir / "pk-control-center.desktop")
         shutil.copy2(REPO_ROOT / "shell" / "apps" / "pk-assistant.desktop", applications_dir / "pk-assistant.desktop")
         for app in ("pk-window-switcher", "pk-workspace-switcher", "pk-control-center", "pk-panel-status", "pk-desktop-surface"):
             target = MNT_ROOT / "usr" / "bin" / app
@@ -251,6 +278,8 @@ def main():
             encoding="utf-8",
         )
         run_cmd(["chown", "-R", "1000:1000", str(MNT_ROOT / "home" / "pkos" / ".config")], "Setting PK desktop configuration ownership")
+        run_cmd(["chown", "-R", "1000:1000", str(MNT_ROOT / "home" / "pkos")], "Setting PK user home ownership")
+        run_cmd(["chmod", "0755", str(MNT_ROOT / "home" / "pkos")], "Setting PK user home permissions")
 
         hidden_apps = MNT_ROOT / "usr" / "local" / "share" / "applications"
         hidden_apps.mkdir(parents=True, exist_ok=True)
@@ -284,7 +313,12 @@ def main():
                 "usr/bin/sway", "usr/bin/swaybar", "usr/bin/swaybg", "usr/bin/wofi", "usr/bin/mako", "usr/bin/makoctl",
                 "usr/bin/xterm", "usr/bin/foot", "usr/bin/pk-terminal", "usr/bin/pk-desktop-surface",
                 "usr/bin/pk-window-switcher", "usr/bin/pk-workspace-switcher", "usr/bin/pk-control-center", "usr/bin/pk-panel-status",
-                "usr/share/applications/pk-control-center.desktop", "usr/share/applications/pk-assistant.desktop",
+                "usr/bin/pk-files", "usr/bin/pk-settings", "usr/bin/pk-system-monitor", "usr/bin/pk-store",
+                "usr/bin/pk-text-editor", "usr/bin/nano",
+                "usr/share/applications/pk-files.desktop", "usr/share/applications/pk-control-center.desktop",
+                "usr/share/applications/pk-system-monitor.desktop", "usr/share/applications/pk-store.desktop",
+                "usr/share/applications/pk-text-editor.desktop",
+                "usr/share/applications/pk-assistant.desktop",
                 "usr/local/share/applications/foot.desktop", "usr/local/share/applications/xterm.desktop",
                 "usr/share/pk-os/wallpaper/pk-wallpaper.png", "usr/share/pk-os/wallpaper/pk-wallpaper-light.png",
                 "etc/xdg/mako/config", "etc/xdg/foot/foot.ini", "home/pkos/.config/pk-os/sway-theme.conf",

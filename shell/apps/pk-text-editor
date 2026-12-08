@@ -1,0 +1,3 @@
+#!/bin/sh
+# Safe text editing through Foot and nano; never evaluate file contents.
+exec /usr/bin/pk-terminal --title "PK Text Editor" -- /usr/bin/nano "$@"

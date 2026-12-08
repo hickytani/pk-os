@@ -1,9 +1,9 @@
 [Desktop Entry]
 Type=Application
 Name=PK Settings
-Comment=Appearance and desktop session settings
-Exec=pk-control-center
-Icon=preferences-desktop
+Comment=Configure PK-OS and inspect available devices
+Exec=pk-settings
+Icon=preferences-system
 Terminal=false
 Categories=Settings;System;
-StartupWMClass=com.pkos.desktop.settings
+StartupWMClass=org.pkos.Settings

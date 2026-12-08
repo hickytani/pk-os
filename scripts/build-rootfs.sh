@@ -245,6 +245,36 @@ if [ "${WITH_GRAPHICAL}" = true ]; then
     "${ROOTFS_CHROOT}/usr/share/applications/pk-control-center.desktop"
   install -D -m 0644 "${REPO_ROOT}/shell/apps/pk-assistant.desktop" \
     "${ROOTFS_CHROOT}/usr/share/applications/pk-assistant.desktop"
+  for app in pk-files pk-settings pk-system-monitor pk-store; do
+    install -D -m 0755 "${REPO_ROOT}/shell/apps/${app}" "${ROOTFS_CHROOT}/usr/bin/${app}"
+  done
+  install -D -m 0755 "${REPO_ROOT}/shell/apps/pk-text-editor" "${ROOTFS_CHROOT}/usr/bin/pk-text-editor"
+  install -D -m 0644 "${REPO_ROOT}/shell/apps/pk-files.desktop" \
+    "${ROOTFS_CHROOT}/usr/share/applications/pk-files.desktop"
+  install -D -m 0644 "${REPO_ROOT}/shell/apps/pk-control-center.desktop" \
+    "${ROOTFS_CHROOT}/usr/share/applications/pk-control-center.desktop"
+  install -D -m 0644 "${REPO_ROOT}/shell/apps/pk-system-monitor.desktop" \
+    "${ROOTFS_CHROOT}/usr/share/applications/pk-system-monitor.desktop"
+  install -D -m 0644 "${REPO_ROOT}/shell/apps/pk-store.desktop" \
+    "${ROOTFS_CHROOT}/usr/share/applications/pk-store.desktop"
+  install -D -m 0644 "${REPO_ROOT}/shell/apps/pk-text-editor.desktop" \
+    "${ROOTFS_CHROOT}/usr/share/applications/pk-text-editor.desktop"
+  install -D -m 0644 /dev/null "${ROOTFS_CHROOT}/home/pkos/.config/mimeapps.list"
+  cat > "${ROOTFS_CHROOT}/home/pkos/.config/mimeapps.list" <<'EOF'
+[Default Applications]
+text/plain=pk-text-editor.desktop
+text/markdown=pk-text-editor.desktop
+text/x-log=pk-text-editor.desktop
+application/json=pk-text-editor.desktop
+application/xml=pk-text-editor.desktop
+
+[Added Associations]
+text/plain=pk-text-editor.desktop;
+text/markdown=pk-text-editor.desktop;
+text/x-log=pk-text-editor.desktop;
+application/json=pk-text-editor.desktop;
+application/xml=pk-text-editor.desktop;
+EOF
   install -D -m 0644 "${REPO_ROOT}/shell/assets/pk-wallpaper.png" \
     "${ROOTFS_CHROOT}/usr/share/pk-os/wallpaper/pk-wallpaper.png"
   install -D -m 0644 "${REPO_ROOT}/shell/assets/pk-wallpaper-light.png" \
@@ -297,6 +327,8 @@ set $pk_muted #a4b0b7
 set $pk_accent #70d7cf
 EOF
   chown -R 1000:1000 "${ROOTFS_CHROOT}/home/pkos/.config"
+  chown -R 1000:1000 "${ROOTFS_CHROOT}/home/pkos"
+  chmod 0755 "${ROOTFS_CHROOT}/home/pkos"
 fi
 
 # Clean apt caches to save image space

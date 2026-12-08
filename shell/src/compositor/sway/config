@@ -21,7 +21,7 @@ workspace_auto_back_and_forth yes
 floating_modifier $mod normal
 
 # Sway is the desktop compositor. Keep the workspace clear on login; the
-# GTK control center is available on demand with Mod+comma.
+# PK Settings is available on demand with Mod+comma.
 output * bg /usr/share/pk-os/wallpaper/pk-wallpaper.png fill
 
 bar {
@@ -48,7 +48,7 @@ bindsym --no-repeat $mod+Return exec /usr/bin/pk-terminal
 bindsym $mod+d exec /usr/bin/pk-desktop-surface launcher
 bindsym $mod+Tab exec /usr/bin/pk-window-switcher
 bindsym $mod+grave exec /usr/bin/pk-workspace-switcher
-bindsym $mod+comma exec /usr/bin/pk-desktop-surface settings
+bindsym $mod+comma exec /usr/bin/pk-settings
 bindsym $mod+u exec /usr/bin/pk-desktop-surface quick
 bindsym $mod+n exec /usr/bin/pk-desktop-surface notifications
 bindsym $mod+a exec /usr/bin/pk-desktop-surface assistant

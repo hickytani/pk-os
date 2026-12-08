@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=PK Files
+Comment=Browse and organize files
+Exec=pk-files
+Icon=system-file-manager
+Terminal=false
+Categories=System;FileTools;Utility;
+StartupNotify=true
+StartupWMClass=org.pkos.Files

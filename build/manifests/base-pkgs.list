@@ -14,6 +14,7 @@ isc-dhcp-client
 kmod
 procps
 util-linux
+nano
 
 # Core GNU utilities
 coreutils

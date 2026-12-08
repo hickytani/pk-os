@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=PK Text Editor
+Comment=Edit text files in PK Terminal
+Exec=pk-text-editor %F
+Icon=accessories-text-editor
+Terminal=false
+Categories=Utility;TextEditor;
+MimeType=text/plain;text/markdown;text/x-log;application/json;application/xml;
+StartupNotify=true
+StartupWMClass=foot

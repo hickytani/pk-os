@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=PK Store
+Comment=Discover packages and review safe APT simulations
+Exec=pk-store
+Icon=software-center
+Terminal=false
+Categories=System;PackageManager;
+StartupNotify=true
+StartupWMClass=org.pkos.Store

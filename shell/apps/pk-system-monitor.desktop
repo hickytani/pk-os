@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=PK System Monitor
+Comment=Inspect system resources and processes
+Exec=pk-system-monitor
+Icon=utilities-system-monitor
+Terminal=false
+Categories=System;Monitor;
+StartupNotify=true
+StartupWMClass=org.pkos.SystemMonitor
