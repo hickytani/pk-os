@@ -33,6 +33,22 @@ acceptance.
 - Source was not changed and no image was rebuilt during this continuation.
   Dock, multi-window, workspace, notification/DND, smaller resolution and the
   20-state visual suite remain outstanding. Prompt 2 is not complete.
+- Regression rerun: `python3 -m pytest shell/tests scripts/tests
+  intelligence/tests -q -rs` — **273 passed, 1 skipped** in 11.04 seconds.
+  The skip is `TestSwaySessionPackaging.test_sway_native_config_validation`,
+  because the Sway parser is not installed on the WSL test host. `git diff
+  --check` passed. The guest boot demonstrates the image's packaged Sway
+  configuration loaded, but does not substitute for the skipped native parser
+  validation.
+- Guest shutdown was requested over QMP ACPI and the QEMU runner exited with
+  status 0.
+- Documentation commit: `faba58a3a11789a083c850753f3d33c6c9702916`
+  (`Document internal Prompt 2 guest verification`). The push to `origin/main`
+  could not authenticate: Git reported `could not read Username for
+  'https://github.com': terminal prompts disabled`. The remote commit is
+  therefore **not verified**; local `main` is ahead by this documentation
+  commit. The prior remote commit remains the verified base
+  `7755bc1da4131ba6b4a69261d11fa234b341521b`.
 
 ## Final continuation verification (2026-12-08)
 
