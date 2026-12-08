@@ -24,13 +24,34 @@ class TestPkTerminal(unittest.TestCase):
         self.assertIn("Exec=pk-terminal", desktop_entry)
         self.assertIn("Terminal=false", desktop_entry)
 
-    def test_exec_replaces_wrapper_and_forwards_argv_without_shell(self):
+    def test_exec_defaults_to_home_and_forwards_argv_without_shell(self):
         execv = Mock()
         args = ["--", "/bin/sh", "-c", "printf '%s' '$HOME; $(id)'"]
 
-        result = pk_terminal.run(args, which=lambda name: "/usr/bin/foot", execv=execv)
+        result = pk_terminal.run(
+            args,
+            which=lambda name: "/usr/bin/foot",
+            execv=execv,
+            home_directory=lambda: "/home/pkos",
+        )
 
         self.assertEqual(result, 126)  # mocked execv returns; real execv never does
+        execv.assert_called_once_with(
+            "/usr/bin/foot",
+            ["/usr/bin/foot", "--working-directory", "/home/pkos", *args],
+        )
+
+    def test_exec_preserves_explicit_working_directory(self):
+        execv = Mock()
+        args = ["--working-directory=/tmp", "--", "/bin/sh"]
+
+        pk_terminal.run(
+            args,
+            which=lambda _name: "/usr/bin/foot",
+            execv=execv,
+            home_directory=lambda: "/home/pkos",
+        )
+
         execv.assert_called_once_with("/usr/bin/foot", ["/usr/bin/foot", *args])
 
     def test_missing_foot_fails_visibly(self):

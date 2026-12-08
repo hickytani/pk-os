@@ -60,6 +60,23 @@ class TestRfbInput(unittest.TestCase):
             ],
         )
 
+    def test_hold_key_sends_one_down_then_one_release(self):
+        client = RfbInput.__new__(RfbInput)
+        client.sock = FakeSocket()
+        with patch("qemu_ui.time.sleep") as sleep:
+            client.hold_key("super+Return", 1.5)
+        events = [struct.unpack(">BBHI", event) for event in client.sock.events]
+        self.assertEqual(
+            events,
+            [
+                (4, 1, 0, 0xFFEB),
+                (4, 1, 0, 0xFF0D),
+                (4, 0, 0, 0xFF0D),
+                (4, 0, 0, 0xFFEB),
+            ],
+        )
+        sleep.assert_called_once_with(1.5)
+
     def test_type_text_preserves_spaces(self):
         client = RfbInput.__new__(RfbInput)
         client.sock = FakeSocket()

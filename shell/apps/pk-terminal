@@ -15,15 +15,24 @@ def run(
     *,
     which: Callable[[str], str | None] = shutil.which,
     execv: Callable[[str, list[str]], object] = os.execv,
+    home_directory: Callable[[], str] = lambda: os.path.expanduser("~"),
     stderr: TextIO = sys.stderr,
 ) -> int:
-    """Replace this process with foot, forwarding arguments without a shell."""
+    """Replace this process with foot, defaulting its shell to the user's home."""
     binary = which("foot")
     if binary is None:
         print("PK Terminal: 'foot' is not installed.", file=stderr)
         return 127
 
+    has_working_directory = any(
+        arg in ("-D", "--working-directory")
+        or arg.startswith("--working-directory=")
+        or (arg.startswith("-D") and len(arg) > 2)
+        for arg in argv
+    )
     command = [binary, *argv]
+    if not has_working_directory:
+        command[1:1] = ["--working-directory", home_directory()]
     try:
         execv(binary, command)
     except OSError as exc:

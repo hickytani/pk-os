@@ -88,19 +88,11 @@ class RfbInput:
         self.name = recv_exact(self.sock, name_len).decode("utf-8", errors="replace")
 
     def key(self, chord: str) -> None:
+        keysyms = self._parse_chord(chord)
         if chord == " ":
             self._key_event(True, 0x20)
             self._key_event(False, 0x20)
             return
-        # Printable plus is itself a valid keysym. Parse a one-character
-        # printable input before treating '+' as a modifier separator.
-        if len(chord) == 1 and chord.isascii():
-            keysyms = [self._keysym(chord)]
-        else:
-            keys = [part.strip().lower() for part in chord.split("+") if part.strip()]
-            if not keys:
-                raise ValueError("empty key chord")
-            keysyms = [self._keysym(item) for item in keys]
         # Hold modifiers, tap the final key, then release everything.
         for keysym in keysyms[:-1]:
             self._key_event(True, keysym)
@@ -110,6 +102,31 @@ class RfbInput:
         self._key_event(False, keysyms[-1])
         for keysym in reversed(keysyms[:-1]):
             self._key_event(False, keysym)
+
+    def hold_key(self, chord: str, duration_seconds: float) -> None:
+        """Hold a chord long enough to exercise guest key-repeat handling."""
+        keysyms = self._parse_chord(chord)
+        pressed: list[int] = []
+        try:
+            for keysym in keysyms:
+                self._key_event(True, keysym)
+                pressed.append(keysym)
+            time.sleep(max(0.0, duration_seconds))
+        finally:
+            for keysym in reversed(pressed):
+                self._key_event(False, keysym)
+
+    def _parse_chord(self, chord: str) -> list[int]:
+        if chord == " ":
+            return [0x20]
+        # Printable plus is itself a valid keysym. Parse a one-character
+        # printable input before treating '+' as a modifier separator.
+        if len(chord) == 1 and chord.isascii():
+            return [self._keysym(chord)]
+        keys = [part.strip().lower() for part in chord.split("+") if part.strip()]
+        if not keys:
+            raise ValueError("empty key chord")
+        return [self._keysym(item) for item in keys]
 
     def type_text(self, text: str) -> None:
         for char in text:
@@ -351,6 +368,13 @@ def run_steps(args: argparse.Namespace) -> dict[str, Any]:
             action, value = next(iter(step.items()))
             if action == "key":
                 rfb.key(str(value))
+            elif action == "hold_key":
+                if not isinstance(value, dict) or not isinstance(value.get("key"), str):
+                    raise ValueError(f"step {index}: hold_key must include a key and duration_ms")
+                duration_ms = value.get("duration_ms")
+                if not isinstance(duration_ms, (int, float)) or duration_ms < 0:
+                    raise ValueError(f"step {index}: hold_key duration_ms must be non-negative")
+                rfb.hold_key(value["key"], min(float(duration_ms), 5000) / 1000)
             elif action == "text":
                 rfb.type_text(str(value))
             elif action == "key_qmp":
