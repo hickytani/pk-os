@@ -274,14 +274,13 @@ class TestHeadlessShellSurface(unittest.TestCase):
         self.assertEqual(n.title, "Test Alert")
         self.assertEqual(len(surface.notifications.active_notifications), 1)
 
-    def test_window_manager_integration(self):
+    def test_headless_launch_does_not_invent_window_manager_state(self):
         surface = HeadlessShellSurface()
         self.assertIsNotNone(surface.window_manager)
         surface.launch_app("files")
-        self.assertEqual(surface.window_manager.window_count, 1)
+        self.assertEqual(surface.window_manager.window_count, 0)
         entries = surface.window_manager.get_taskbar_windows()
-        self.assertEqual(len(entries), 1)
-        self.assertEqual(entries[0]["app_id"], "files")
+        self.assertEqual(entries, [])
 
     def test_request_shutdown(self):
         surface = HeadlessShellSurface()
