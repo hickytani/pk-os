@@ -1,5 +1,84 @@
 # Prompt 2 Desktop Completion Attempt — 2026-12-08
 
+## Final continuation verification (2026-12-08)
+
+**Status: PARTIAL.** The immediate Quick Settings crash was fixed and the
+rebuilt image was tested in Chrome noVNC. The panel click opened a visible
+Quick Settings surface and the guest log records the panel event and GTK
+window mapping with no exception. The full Prompt 2 acceptance is not complete.
+
+### Image and guest evidence
+
+- Image: `build/output/verification-20261208-prompt2-final2/pk-os-sway.raw`
+- Size: 2,726,297,600 bytes; SHA-256
+  `f749c3ca25aa4d3e6815abd1127af232e5df82e5fe6641b45d5659c53b3e65c1`
+- QEMU: OVMF, KVM, 768 MiB, 2 CPUs, 1280x800, snapshot mode. The guest
+  renders through virtio VGA with Pixman software rendering; GPU acceleration
+  and performance benchmarks are not claimed.
+- Evidence directory:
+  `build/output/verification-20261208-prompt2-final2/browser-run/`
+- Screenshots: `desktop-after-settings-noVNC.jpg` and `quick-settings-backend-changed.jpg`.
+- Serial/boot and shutdown log: `qemu-boot.log` (copied from
+  `build/output/qemu-boot.log`). The log records `panel event name='quick'`,
+  the launched surface, `mapped mode='quick' title='PK Quick Settings'`,
+  and a clean guest shutdown. No Quick Settings traceback was logged.
+
+### Quick Settings acceptance
+
+| Check | Result | Evidence / limitation |
+|---|---|---|
+| Click Controls and open the surface | Pass once | Browser pointer interaction visibly opened the panel; guest log records event and mapping. |
+| Volume action | Pass | Slider moved to 77; the Quick Settings label immediately re-read and displayed `Volume: 0.77`; Swaybar updated to 0.77. |
+| Microphone mute action | Pass | Surface changed from “Microphone · live” to “Microphone · muted”; Swaybar changed to “Microphone muted” on its next refresh. |
+| Dismissal | Pass via close button | The visible close button removed the panel. Outside-click dismissal was inconsistent across runs. |
+| Close and reopen; confirm state is re-read | Unverified | The later Controls click did not produce a second logged panel event, so persistence across a reopen is not claimed. |
+| Unsupported devices | Pass for rendered availability | Network service, backlight, Bluetooth adapter, and color-temperature service were reported unavailable/disabled; no battery was reported. |
+
+The final2 image was booted in snapshot mode and shut down through the QEMU HMP
+`system_powerdown` command. The runner exited with status 0. The previous guest
+log exposed the crash (`CompletedProcess` used as text); the final2 guest log
+shows the corrected surface mapping and updated backend readouts without a
+Quick Settings exception.
+
+### Remaining Prompt 2 acceptance
+
+| Area | Current result |
+|---|---|
+| Launcher search and application launch | Browser keyboard search for `xterm` and visible XTerm launch passed in the preceding fresh image containing the same launcher changes. It was not repeated in final2. Duplicate UXTerm/Foot helper entries were hidden by desktop ID. |
+| Dock launch, pin/unpin, persistence, live/focused state | Unit-tested in part; guest acceptance outstanding. |
+| Two independent app windows and focus switching | Unverified on this final image. |
+| Workspace creation/switch/move | Unverified in the guest. |
+| Tiled/floating, resize, maximize/restore, close | Unverified in the guest. |
+| Real notification, dismissal, Mako history, DND | Unit coverage exists; guest acceptance outstanding. |
+| 1280x800 | Idle desktop and Quick Settings reviewed. |
+| Smaller resolution and 20-state visual suite | Not run; no claim of responsive/visual acceptance. |
+| Browser pointer/keyboard | Controls pointer actions passed. Launcher text entry/application launch passed in the preceding image; broad input acceptance is incomplete. |
+| Performance | Not measured. The final2 guest logged 19.723 seconds to systemd “Startup finished”; this is boot timing, not desktop-ready or app latency. CPU/RAM idle, launch, switch and animation metrics were not captured. |
+
+The guest reached Sway and displayed the configured desktop in this image,
+which demonstrates that the packaged Sway config was parsed for session
+startup. The test-host-native parser test remains skipped because `sway` is not
+installed in WSL; see the test command below. Renderer and hardware limits
+above apply to all visual evidence.
+
+Required final regression for this continuation: `python3 -m pytest shell/tests scripts/tests intelligence/tests -q -rs` — **273 passed, 1 skipped**. The one skip is
+`TestSwaySessionPackaging.test_sway_native_config_validation`, gated on a host
+`sway` executable. `git diff --check` passed after the documentation update.
+
+The launcher/Controls correction and tests are included in the Prompt 2
+implementation commit. Prompt 2 remains PARTIAL and must not be treated as
+accepted complete.
+
+### Git publication
+
+- Prompt 2 implementation commit: `9ab522c7f0293b6cbe071345aae45f904e57f7ba`
+  (`Fix desktop launcher and quick settings feedback`).
+- Push result: `origin/main` accepted the commit; at verification the local
+  `HEAD` and `origin/main` both resolved to that commit. The documentation
+  update in this report is committed as a descendant of the implementation.
+
+## Earlier candidate record (historical; superseded by final continuation above)
+
 This report records a substantial implementation milestone. **Prompt 2 is not
 accepted as complete.** The final image boots the Sway desktop, but guest
 interaction checks exposed application and panel actions that did not produce
