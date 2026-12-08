@@ -111,6 +111,8 @@ powerdown; each runner's tracked cleanup completed.
 
 ## Publication
 
-Final Prompt 3 commit and verified remote commit will be recorded here after
-publication. The preceding local Prompt 2 documentation commits are preserved;
-no history reset or rewrite was used.
+Prompt 3 implementation commit: `5441515530131dcd16504fa3b4efcb6088fd3110`
+(`Build native PK desktop application suite`). After the push,
+`git ls-remote origin refs/heads/main` returned that same commit. The preceding
+local Prompt 2 documentation commits are preserved; no history reset or rewrite
+was used.
