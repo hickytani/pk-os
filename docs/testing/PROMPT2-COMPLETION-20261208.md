@@ -61,8 +61,9 @@ so Bluetooth is unavailable in this image. No hardware battery was present.
 - Quick settings toggles, a real guest notification, Mako history restore,
   DND, assistant approvals, dock pin/unpin, two-client window selection,
   workspace move/create, tiled/floating behavior, resize, minimize/restore,
-  maximize, close/crash recovery and graceful guest shutdown were not accepted
-  in this run.
+  maximize and close/crash recovery were not accepted in this run. After the
+  browser checks, QMP accepted an ACPI power-down request and the QEMU runner
+  exited with status 0.
 - Only the 1280x800 idle wallpaper/panel/dock and launcher visual state were
   reviewed. The requested 20-state light/dark, scale, resolution, app, window,
   notification and responsive-layout suite has not been completed.
