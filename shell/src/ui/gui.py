@@ -33,10 +33,12 @@ logger = logging.getLogger("pk.shell.gui")
 try:
     from shell.src.ui.notifications import Notification, NotificationUrgency, NotificationManager
     from shell.src.ui.window_manager import AppWindow, WindowState, WindowManager
+    from shell.src.ui.application_lifecycle import ApplicationLifecycle, LaunchGuard
 except ImportError:
     try:
         from notifications import Notification, NotificationUrgency, NotificationManager  # type: ignore
         from window_manager import AppWindow, WindowState, WindowManager  # type: ignore
+        from application_lifecycle import ApplicationLifecycle, LaunchGuard  # type: ignore
     except ImportError:
         Notification = None  # type: ignore
         NotificationUrgency = None  # type: ignore
@@ -44,6 +46,8 @@ except ImportError:
         AppWindow = None  # type: ignore
         WindowState = None  # type: ignore
         WindowManager = None  # type: ignore
+        ApplicationLifecycle = None  # type: ignore
+        LaunchGuard = None  # type: ignore
 
 # Check if GTK3 and Wayland GDK are available
 GTK_AVAILABLE = False
@@ -76,6 +80,18 @@ def desktop_session_label(session: str) -> str:
 def desktop_app_available(session: str, app_id: str) -> bool:
     """Expose only applications verified for the active session and image."""
     return session.strip().lower() == "sway" and app_id == "terminal"
+
+
+def application_launch_feedback(app_id: str, response: Dict[str, Any]) -> tuple[str, str, bool]:
+    """Map daemon results to truthful UI copy and a success state."""
+    if not response.get("ok"):
+        detail = str(response.get("detail") or response.get("error") or "Unknown launch failure")
+        return "Application unavailable", f"Could not launch {app_id}: {detail}", False
+
+    detail = str(response.get("text") or response.get("result") or "Application started.")
+    if detail.startswith("Launch request for '"):
+        return "Launch request sent", detail, True
+    return "Application started", f"Launch request accepted: {detail}", True
 
 
 def check_endpoint_reachability(host: str, port: int, timeout_sec: float = 0.5) -> bool:
@@ -617,6 +633,10 @@ if GTK_AVAILABLE:
             self.intelligence = PKIntelligenceClient()
             self.notification_manager = NotificationManager() if NotificationManager else None
             self.window_manager = WindowManager() if WindowManager else None
+            self.application_lifecycle = ApplicationLifecycle() if ApplicationLifecycle else None
+            self.launch_guard = LaunchGuard() if LaunchGuard else None
+            if self.application_lifecycle:
+                self.application_lifecycle.discover()
 
             # Window configuration for cage fullscreening
             self.set_default_size(1280, 720)
@@ -1256,23 +1276,28 @@ if GTK_AVAILABLE:
                 self.hud_badge.get_style_context().add_class("pk-badge-offline")
 
         def _on_app_click(self, app_id: str) -> None:
+            if self.launch_guard and not self.launch_guard.accept(app_id):
+                logger.info("Ignoring duplicate application launch request: %s", app_id)
+                return
             logger.info("Application launch requested: %s", app_id)
             response = self.intelligence.query(f"launch {app_id}")
-            if response.get("ok"):
-                detail = str(response.get("text") or response.get("result") or "Application started.")
-                message = f"Launch request accepted: {detail}"
-                title = "Application started"
-            else:
-                detail = str(response.get("detail") or response.get("error") or "Unknown launch failure")
-                message = f"Could not launch {app_id}: {detail}"
-                title = "Application unavailable"
+            title, message, succeeded = application_launch_feedback(app_id, response)
             self.hud_response.set_text(message)
             self._log_to_console(message)
             if self.notification_manager:
                 urgency = (
-                    NotificationUrgency.INFO if response.get("ok") else NotificationUrgency.WARNING
-                ) if NotificationUrgency else ("info" if response.get("ok") else "warning")
+                    NotificationUrgency.INFO if succeeded else NotificationUrgency.WARNING
+                ) if NotificationUrgency else ("info" if succeeded else "warning")
                 self.notification_manager.add(title, message, urgency=urgency)
+            if self.application_lifecycle:
+                if succeeded:
+                    record = self.application_lifecycle.launch(app_id, dispatcher=lambda _binary: True)
+                    record.error = None
+                else:
+                    self.application_lifecycle.record_failure(
+                        app_id,
+                        str(response.get("detail") or response.get("error") or "Launch failed"),
+                    )
 
         def _on_intelligence_query(self, query: str) -> None:
             logger.info("Executing HUD query: %s", query)
@@ -1376,6 +1401,10 @@ class HeadlessShellSurface:
         self.intelligence = PKIntelligenceClient()
         self.notifications = NotificationManager() if NotificationManager else None
         self.window_manager = WindowManager() if WindowManager else None
+        self.application_lifecycle = ApplicationLifecycle() if ApplicationLifecycle else None
+        self.launch_guard = LaunchGuard() if LaunchGuard else None
+        if self.application_lifecycle:
+            self.application_lifecycle.discover()
         self.state = "INIT"
         self.active_workspace = 0
         self.brightness = 80
@@ -1397,13 +1426,21 @@ class HeadlessShellSurface:
         return self.active_workspace
 
     def launch_app(self, app_id: str) -> Dict[str, Any]:
-        """Simulate launching an application."""
+        """Launch an application through the lifecycle and return daemon result."""
+        if self.launch_guard and not self.launch_guard.accept(app_id):
+            return {"ok": False, "error": "duplicate_launch_suppressed"}
         self.launched_apps.append(app_id)
-        if self.window_manager:
-            self.window_manager.open(app_id=app_id, title=app_id.capitalize())
         if self.notifications:
-            self.notifications.add("Application Launched", f"Started {app_id}")
+            self.notifications.add("Launch requested", f"Requested {app_id}")
         res = self.intelligence.query(f"launch {app_id}")
+        if self.application_lifecycle:
+            if res.get("ok"):
+                record = self.application_lifecycle.launch(app_id, dispatcher=lambda _binary: True)
+            else:
+                self.application_lifecycle.record_failure(
+                    app_id,
+                    str(res.get("detail") or res.get("error") or "Launch failed"),
+                )
         self.history.append({"action": "launch_app", "app_id": app_id, "result": res})
         return res
 

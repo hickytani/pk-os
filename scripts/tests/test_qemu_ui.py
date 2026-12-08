@@ -45,6 +45,21 @@ class TestRfbInput(unittest.TestCase):
             ],
         )
 
+    def test_duplicate_key_down_and_release_are_sent_once_each(self):
+        client = RfbInput.__new__(RfbInput)
+        client.sock = FakeSocket()
+        client._key_event(True, 0xFF0D)
+        client._key_event(True, 0xFF0D)
+        client._key_event(False, 0xFF0D)
+        client._key_event(False, 0xFF0D)
+        self.assertEqual(
+            client.sock.events,
+            [
+                struct.pack(">BBHI", 4, 1, 0, 0xFF0D),
+                struct.pack(">BBHI", 4, 0, 0, 0xFF0D),
+            ],
+        )
+
     def test_type_text_preserves_spaces(self):
         client = RfbInput.__new__(RfbInput)
         client.sock = FakeSocket()
@@ -85,6 +100,16 @@ class TestRfbInput(unittest.TestCase):
 
 
 class TestQmpCoordinates(unittest.TestCase):
+    def test_absolute_pointer_move_does_not_create_button_events(self):
+        client = QmpInput.__new__(QmpInput)
+        captured = []
+        client.send = lambda *events: captured.append(events)
+        client.move(100, 200, 1280, 800)
+        self.assertEqual(len(captured), 1)
+        self.assertEqual([event["type"] for event in captured[0]], ["abs", "abs"])
+        self.assertEqual(captured[0][0]["data"]["axis"], "x")
+        self.assertEqual(captured[0][1]["data"]["axis"], "y")
+
     def test_pointer_coordinates_scale_to_tablet_range(self):
         client = QmpInput.__new__(QmpInput)
         captured = []

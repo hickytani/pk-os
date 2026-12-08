@@ -71,6 +71,15 @@ def session_unit_name(session: str) -> str:
         raise ValueError(f"Unsupported desktop session: {session}") from exc
 
 
+def sha256_file(path: Path) -> str:
+    """Hash a file in bounded memory, preferring the native build staging path."""
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        while chunk := stream.read(16 * 1024 * 1024):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def configure_session_links(root: Path, session: str) -> None:
     """Enable exactly one desktop compositor and the intelligence service."""
     graphical_wants = root / "etc" / "systemd" / "system" / "graphical.target.wants"
@@ -369,18 +378,21 @@ def main():
     # 5. Stream artifact to host output
     print("[4/5] Finalizing artifact and transferring to host...")
     FINAL_IMAGE.parent.mkdir(parents=True, exist_ok=True)
+    staged_image_size = TMP_IMAGE.stat().st_size
+    sha256 = sha256_file(TMP_IMAGE)
+    print(f"  * Staging image SHA-256: {sha256}")
     run_cmd(["dd", f"if={TMP_IMAGE}", f"of={FINAL_IMAGE}", "bs=4M", "conv=fsync", "status=progress"], "Writing pk-os-dev.raw")
     run_cmd(["sync"], "Flushing filesystem cache")
     validate_esp_boot_sector(FINAL_IMAGE)
+    final_image_size = FINAL_IMAGE.stat().st_size
+    if final_image_size != staged_image_size:
+        raise RuntimeError(
+            f"Transferred image size mismatch: staged {staged_image_size}, output {final_image_size}"
+        )
     TMP_IMAGE.unlink()
 
     # 6. Verify checksum & partitions
     print("[5/5] Recording evidence and checksum...")
-    h = hashlib.sha256()
-    with open(FINAL_IMAGE, "rb") as f:
-        while chunk := f.read(16 * 1024 * 1024):
-            h.update(chunk)
-    sha256 = h.hexdigest()
     image_size_mb = FINAL_IMAGE.stat().st_size // (1024 * 1024)
     print(f"  * Disk Image: {FINAL_IMAGE}")
     print(f"  * Size:       {image_size_mb} MB")

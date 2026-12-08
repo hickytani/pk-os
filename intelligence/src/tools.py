@@ -96,41 +96,54 @@ class LaunchApplicationTool(ToolInterface):
         if app_id == "terminal":
             sway_socket = _find_sway_socket()
             swaymsg = shutil.which("swaymsg")
-            if sway_socket and swaymsg:
-                try:
-                    process = subprocess.Popen(
-                        [swaymsg, "-s", sway_socket, "exec", binary],
-                        stdin=subprocess.DEVNULL,
-                        stdout=subprocess.DEVNULL,
-                        stderr=subprocess.DEVNULL,
-                        close_fds=True,
-                    )
-                    return_code = process.wait(timeout=0.5)
-                except subprocess.TimeoutExpired:
-                    return ToolResult(
-                        success=True,
-                        output={"launched": app_id, "binary": binary, "status": "dispatch_pending"},
-                        execution_time_ms=(time.perf_counter() - start_time) * 1000,
-                    )
-                except OSError as exc:
-                    return ToolResult(
-                        success=False,
-                        output=None,
-                        error=f"Application '{app_id}' could not be dispatched to Sway: {exc}",
-                        execution_time_ms=(time.perf_counter() - start_time) * 1000,
-                    )
-                if return_code != 0:
-                    return ToolResult(
-                        success=False,
-                        output={"launched": app_id, "status": "dispatch_failed", "returncode": return_code},
-                        error=f"Application '{app_id}' could not be dispatched to Sway (code {return_code}).",
-                        execution_time_ms=(time.perf_counter() - start_time) * 1000,
-                    )
+            if not sway_socket:
                 return ToolResult(
-                    success=True,
-                    output={"launched": app_id, "binary": binary, "status": "dispatched_to_sway"},
+                    success=False,
+                    output={"launched": app_id, "status": "session_unavailable"},
+                    error="Application 'terminal' cannot be launched: no active Sway session was found.",
                     execution_time_ms=(time.perf_counter() - start_time) * 1000,
                 )
+            if not swaymsg:
+                return ToolResult(
+                    success=False,
+                    output={"launched": app_id, "status": "backend_unavailable"},
+                    error="Application 'terminal' cannot be launched: swaymsg is not installed.",
+                    execution_time_ms=(time.perf_counter() - start_time) * 1000,
+                )
+            try:
+                process = subprocess.Popen(
+                    [swaymsg, "-s", sway_socket, "exec", binary],
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    close_fds=True,
+                )
+                return_code = process.wait(timeout=0.5)
+            except subprocess.TimeoutExpired:
+                return ToolResult(
+                    success=True,
+                    output={"launched": app_id, "binary": binary, "status": "dispatch_pending"},
+                    execution_time_ms=(time.perf_counter() - start_time) * 1000,
+                )
+            except OSError as exc:
+                return ToolResult(
+                    success=False,
+                    output=None,
+                    error=f"Application '{app_id}' could not be dispatched to Sway: {exc}",
+                    execution_time_ms=(time.perf_counter() - start_time) * 1000,
+                )
+            if return_code != 0:
+                return ToolResult(
+                    success=False,
+                    output={"launched": app_id, "status": "dispatch_failed", "returncode": return_code},
+                    error=f"Application '{app_id}' could not be dispatched to Sway (code {return_code}).",
+                    execution_time_ms=(time.perf_counter() - start_time) * 1000,
+                )
+            return ToolResult(
+                success=True,
+                output={"launched": app_id, "binary": binary, "status": "dispatched_to_sway"},
+                execution_time_ms=(time.perf_counter() - start_time) * 1000,
+            )
         try:
             process = subprocess.Popen(
                 [binary],

@@ -308,7 +308,14 @@ class PKIntelligenceOrchestrator:
 
         elif tool_name == "launch_application":
             app = params.get("app_id", "application")
-            return f"Application '{app}' dispatched successfully (PID {output.get('pid', 'mock')})."
+            status = output.get("status")
+            if status == "dispatched_to_sway":
+                return f"Launch request for '{app}' was accepted by the Sway session."
+            if status == "dispatch_pending":
+                return f"Launch request for '{app}' is still being sent to the Sway session."
+            if status == "started" and output.get("pid"):
+                return f"Application '{app}' started with PID {output['pid']}."
+            return f"Application '{app}' reported status: {status or 'unknown'}."
 
         elif tool_name == "delete_path":
             path = output.get("deleted_path", params.get("target_path", ""))

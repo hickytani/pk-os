@@ -1,6 +1,70 @@
 # PK-OS Acceptance Matrix
 
-## Current-source evidence — 2026-11-03
+## Prompt 1 implementation milestone - 2026-12-08
+
+This working-tree milestone adds application lifecycle discovery, launch guard state,
+and RFB held-key deduplication with focused regression coverage. The fresh image
+booted to Sway and logged a `foot` surface, but terminal I/O, pointer, repeat-storm,
+and shutdown acceptance remain unverified. See
+[Prompt 1 verification record](PROMPT1-VERIFICATION-20261208.md) and the complete
+scope is in the [27-item product inventory](PRODUCT-REQUIREMENTS-INVENTORY.md).
+
+## Guarded exact-image follow-up — 2026-11-04
+
+Base commit `eec7b95eacf39a9fce676a61b831ff13056b1123`, branch `main`, with
+uncommitted changes. Image:
+`build/output/verification-20261103-no-repeat/pk-os-sway.raw` (2,726,297,600
+bytes; SHA-256 `b1456a831619561a772d38510ae88592bb1f6c2f56456f6433cb0c64bc3dadca`).
+Rootfs SHA-256 `ddb5c3d57ca4cb38bd3f6369da622b8eccc07cae6fc313439b790bb134ea6a5f`;
+source diff SHA-256 `0073454970f17342533336874dacbef122379dbd6b8a2f29334cc9e8b5c62356`
+for `build/`, `intelligence/`, and `shell/`. OVMF/KVM, 768 MiB, two CPUs,
+snapshot, 1280×800, QMP keyboard-only. Build metadata and logs are beside the
+image; fresh interactions are in its `interactive/` directory.
+
+| Requirement | Latest result | Evidence / remaining work |
+|---|---|---|
+| Boot | Passed | Sway log recorded `Session ACTIVE`; QMP/HMP and noVNC/VNC TCP/HTTP readiness passed. Browser WebSocket and browser input are still untested. |
+| Repeat guard | Passed one exact guest trial | `bindsym --no-repeat $mod+Return exec /usr/bin/pk-terminal` is in the image. One timestamped QMP `Super+Return` produced exactly one Sway exec and one visible foot window. Original repeat source (keyboard release/repeat path) remains unknown; repeat across more devices/runs. |
+| Settings | Accurate status shown | Brightness says no verified backend; audio write access unverified; wake-word unavailable. |
+| Hey PK | Deterministic fallback seen | `RULE-BASED`, no language model active; capability response states deterministic / no LLM. This is not inference. |
+| System approval | Passed gate and cancel | `set brightness to 50` opened explicit “Approve this system change?” modal; Escape cancelled with “Request cancelled; no system change was made.” No setting was applied. |
+| Shutdown | Passed | Guest GTK confirmation accepted via keyboard; log reached `poweroff.target` and `reboot: Power down`; QEMU exited 0, ports 5999/6080, processes, and sockets were cleaned; snapshot hash unchanged. |
+| Visual layout | Partial / fails tiled state | Idle desktop fits at 1280×800; when foot is tiled beside GTK, the GTK surface is narrowed and content clips. 37.4% token pixel score is not a visual quality metric. |
+| Full tests | Passed | `250 passed, 1 skipped` (native Sway validator not installed); `git diff --check` clean. |
+| AI data/preflight | Passed integrity; training blocked | 14/14 intent, 14/14 policy, 2/2 adversarial; dataset 72 train / 34 held out, checksum and split checks pass. Preflight: 599,875,584 available RAM (~572 MiB), no weights/license, missing four ML dependencies, 4 GiB gate fails. No download, inference, or training. |
+
+The prior section records the first fresh image and its five-launch repeat
+reproduction; this guarded image is the latest guest acceptance result. See
+[the follow-up report](DISPLAY-RELIABILITY-REPORT.md#guarded-exact-image-follow-up--2026-11-04).
+
+## First-image repeat-storm reproduction — 2026-11-03
+
+Current base: `eec7b95eacf39a9fce676a61b831ff13056b1123` on `main`, with
+uncommitted changes. Exact image:
+`build/output/verification-20261103-sway-runtime-visible/pk-os-sway.raw`
+(SHA-256 `fbc23dbe0b6404b44020eed8213b39d777c20044b6122bb8e0c46b315b80f0a2`).
+The image was built from a fresh Bookworm graphical rootfs (SHA-256
+`afb167aef33ec1bacadcc1193576c31401c761e8fbe977d68676c3cb59b8b20e`), using
+OVMF/KVM, QEMU snapshot mode, 768 MiB, two CPUs, and 1280x800 output. QMP
+keyboard-only mode isolated the repeat test from the QEMU USB tablet. Evidence
+and screenshots are in
+[`interactive-no-tablet`](../../build/output/verification-20261103-sway-runtime-visible/interactive-no-tablet/).
+
+| Requirement | Latest result | Evidence / remaining work |
+|---|---|---|
+| Boot and desktop | Passed to current Sway/GTK desktop | Fresh boot screenshot and guest log; QMP/HMP running state and VNC/noVNC TCP/HTTP health passed. Browser WebSocket and browser input remain untested. |
+| GTK Terminal button | Button launch and command passed via keyboard focus | `terminal-button-keyboard-activated.png` shows `foot`; `terminal-button-command.png` shows guest `echo PKOS_BUTTON_OK` output. Guest log has one button dispatch. Pointer activation remains untested. |
+| Input repeat | Failed, reproducible | A single recorded QMP `Super+Return` action generated five Sway `exec /usr/bin/pk-terminal` commands and five tiled clients. Root cause is not isolated. Do not claim shortcut/workspace input reliable. |
+| Visual layout | Partial / failed at tiled multi-window size | Idle screenshot fits at 1280x800; `two-terminals.png` and `after-close-four.png` show narrow GTK shell and clipped content. 37.4% token-palette score measures sampled pixel proximity only, not visual quality. |
+| Shutdown | Passed from guest UI | `shutdown-confirmation.png`; keyboard accepted GTK confirmation; systemd logged `poweroff.target` and `reboot: Power down`. QEMU/noVNC processes, listeners on 5999/6080, and owned sockets were cleaned up; image hash remained unchanged. |
+| Settings, diagnostics, Hey PK | Partial, honest statuses | Desktop displays guest load/RAM/uptime and kernel/session/display values; settings keep unavailable backends explicit; assistant is `RULE-BASED`, no model active. Approval-specific settings paths need further interaction acceptance. |
+| AI/data | Deterministic/integrity checks only | 14/14 intent, 14/14 policy, 2/2 adversarial; v2 data 72 train/34 held out, checksums and split separation pass. No inference/training. Preflight remains blocked by missing weights/license/dependencies and ~569 MiB available RAM against 4 GiB gate. |
+| Tests | Passed | Full suite: 250 passed, 1 skipped (native Sway validation unavailable on this host); `git diff --check` clean. |
+
+These results supersede the earlier `fixed4` table below. Full evidence is in
+[the display report](DISPLAY-RELIABILITY-REPORT.md#current-source-input-and-shutdown-follow-up--2026-11-03).
+
+## Historical current-source evidence — 2026-11-03
 
 Base commit: `8e190fd52c05c8da12a74c3690e5f0cac6b877c3` on `main`, with
 uncommitted working-tree changes. The fresh graphical image is

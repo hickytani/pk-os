@@ -1,5 +1,6 @@
 """Structural and, when installed, native syntax checks for opt-in Sway."""
 
+import os
 import shutil
 import subprocess
 import tempfile
@@ -13,6 +14,7 @@ SWAY_UNIT = ROOT / "shell" / "src" / "compositor" / "pk-sway-session.service"
 
 
 class TestSwaySessionPackaging(unittest.TestCase):
+    @unittest.skipIf(os.name == "nt", "Creating Unix service symlinks is not privileged on Windows")
     def test_session_selection_replaces_existing_links_idempotently(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -68,7 +70,7 @@ class TestSwaySessionPackaging(unittest.TestCase):
     def test_configuration_launches_shell_and_separate_terminal(self):
         config = SWAY_CONFIG.read_text()
         self.assertIn("exec /usr/bin/python3 -m shell.launcher", config)
-        self.assertIn("exec /usr/bin/pk-terminal", config)
+        self.assertIn("bindsym --no-repeat $mod+Return exec /usr/bin/pk-terminal", config)
         self.assertIn("floating toggle", config)
         self.assertIn("floating_modifier $mod normal", config)
         self.assertIn("fullscreen toggle", config)

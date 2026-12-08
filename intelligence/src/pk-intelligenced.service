@@ -26,7 +26,10 @@ NoNewPrivileges=true
 PrivateTmp=false
 ProtectSystem=strict
 ReadWritePaths=/run/pk-intelligenced /var/log /tmp /var/lib/pk-os
-ProtectHome=true
+# Keep private home trees hidden but expose /run/user for the allowlisted
+# Sway IPC dispatch path. ProtectHome=true also masks /run/user on systemd.
+ProtectHome=false
+InaccessiblePaths=-/home -/root
 
 # Resource limits
 LimitNOFILE=4096

@@ -74,6 +74,31 @@ If the guest is unresponsive or you need to exit immediately:
 
 ## 4. Desktop Navigation & Acceptance Evidence
 
+### Latest exact-image run — 2026-11-04
+
+Follow-up image: `build/output/verification-20261103-no-repeat/pk-os-sway.raw`
+(SHA-256 `b1456a831619561a772d38510ae88592bb1f6c2f56456f6433cb0c64bc3dadca`).
+The Sway `--no-repeat` guard produced one terminal dispatch from one QMP
+`Super+Return` action. The original repeat source remains unresolved. Settings
+backend statuses, deterministic Hey PK response, approval prompt and cancel,
+and clean guest UI shutdown passed. Full evidence and the assembler's final
+checksum-read error are recorded in the
+[follow-up report](../testing/DISPLAY-RELIABILITY-REPORT.md#guarded-exact-image-follow-up--2026-11-04).
+
+Current image: `build/output/verification-20261103-sway-runtime-visible/pk-os-sway.raw`
+(SHA-256 `fbc23dbe0b6404b44020eed8213b39d777c20044b6122bb8e0c46b315b80f0a2`).
+Evidence is under `build/output/verification-20261103-sway-runtime-visible/`.
+QEMU booted to Sway/GTK at 1280×800; the GTK Terminal button launched `foot`
+and `echo PKOS_BUTTON_OK` returned in the guest. A single QMP `Super+Return`
+produced five terminal launches. This is a reproducible acceptance failure;
+do not use keyboard shortcuts or tiled-window counts as accepted until the
+repeat source is isolated. The multi-window screenshot shows shell clipping.
+Guest GTK shutdown was confirmed via keyboard, systemd reached `poweroff.target`
+and `reboot: Power down`, and the runner cleaned up QEMU/noVNC and ports.
+The browser noVNC path was not exercised; direct QMP/RFB harness actions are
+not browser evidence. See the [acceptance matrix](../testing/ACCEPTANCE-MATRIX.md)
+for full results and open gates.
+
 ### Current-source Sway run — 2026-11-03
 
 Fresh image `build/output/verification-20261102-sway-8e190fd-fixed4/pk-os-sway.raw`

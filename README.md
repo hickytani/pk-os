@@ -6,28 +6,37 @@ An open-source, Linux-based OS prototype for x86-64 PCs, built on Debian with a 
 
 ## Current status — 2026-11-03
 
-Published `main` is `8e190fd`; the working tree contains uncommitted desktop, dataset, and test changes. Fresh graphical Sway images were built from this tree under `build/output/verification-20261102-sway-8e190fd-fixed{2,3,4}/`. The final build is `fixed4/pk-os-sway.raw` (SHA-256 `0aac671a7cd1cc9d5e871be2d8a8d130fd3c60bba6bb26023c91752ddb66d7f7`), booted with OVMF/KVM, 768 MiB, two CPUs, and snapshot mode. It reached the GTK/Sway desktop at 1280×800; live metrics and accurate unavailable settings states were visible. The Sway `Super+Return` binding opened a real `foot` shell. The desktop Terminal button reported a PID but its immediate screenshot did not show a terminal window; daemon-to-user dispatch remains unverified. The RFB acceptance harness repeated a shortcut and opened many terminals, so that run does not establish a single-key lifecycle result. Browser-based noVNC input remains untested.
+`main` is based on `eec7b95`; this worktree has uncommitted changes. The latest
+fresh Sway image
+(`build/output/verification-20261103-no-repeat/pk-os-sway.raw`, SHA-256
+`b1456a831619561a772d38510ae88592bb1f6c2f56456f6433cb0c64bc3dadca`)
+booted into the GTK desktop at 1280×800. A Sway `--no-repeat` guard made one
+QMP `Super+Return` launch exactly one `foot` client in the guest trial. The
+GTK Terminal button had also launched a real shell and accepted
+`echo PKOS_BUTTON_OK` on the preceding exact image. The underlying input repeat
+source is unresolved, and tiled multi-window layout still clips the shell.
+Guest approval/cancel and clean UI shutdown passed. Browser-driven noVNC input
+is untested. See the [latest acceptance record](docs/testing/ACCEPTANCE-MATRIX.md)
+and [display report](docs/testing/DISPLAY-RELIABILITY-REPORT.md).
 
 | Area | Verified status |
 |---|---|
-| Boot and control | Fresh fixed4 image reached Sway/GTK; QMP and HMP reported running; loopback VNC TCP and noVNC HTTP health passed. Browser WebSocket/input remains untested. |
-| Desktop interaction | Guest input reached the shell and a real `foot` client. RFB `Super+Return` repeated and opened multiple clients, ending in a guest soft-lockup warning; controlled keyboard lifecycle is not accepted. Guest shutdown passed on preceding fixed3; fixed4 was host-stopped after the input storm. |
-| Applications and desktop | Sway and GTK are booted. `Super+Return` opened a real foot shell and displayed the active Wayland socket. Files/Browser/Editor remain unavailable. Terminal button dispatch is not yet accepted. |
-| Settings and diagnostics | Brightness is explicitly unavailable; audio write access remains unverified. Reported diagnostics are guest sourced, but this is not a complete system monitor. |
-| Rendering | QEMU reports 1280×800. The service explicitly sets `WLR_RENDERER=pixman` (software rendering). A diagnostic parse counted 477 `Virtual-1` basic-output failures; QEMU reported `-virgl`. Root cause, frame timing, FPS, and GPU utilization remain unverified. |
-| Hey PK | The assistant identifies itself as deterministic/rule-based. No neural inference, voice model training, or LLM fine-tuning occurred. |
-
-The image used the documented rootfs and disk assembler, Bookworm graphical packages, OVMF, KVM, `virtio-vga`, and snapshot mode. Exact build and run evidence, including prior runs, is in the [current-source acceptance report](docs/testing/DISPLAY-RELIABILITY-REPORT.md#current-source-sway-acceptance--2026-11-03). October 19 and November 1 screenshots remain historical artifacts.
+| Boot and preview | Current working-tree image reached Sway/GTK; QMP/HMP and VNC/noVNC TCP/HTTP checks passed. Browser WebSocket/input remains untested. |
+| Desktop interaction | One QMP Sway shortcut launched one terminal with `--no-repeat`; GTK Terminal button and shell command passed on the prior image. The low-level repeat source remains unresolved. |
+| Guest shutdown | Explicit GTK guest-only confirmation accepted; systemd reached `poweroff.target`, QEMU exited and ports/processes were cleaned up. |
+| Visual quality | Idle desktop fits at 1280×800. Tiled multi-window state clips/narrows shell content. Historical 37.4% token-pixel metric is not a visual quality score. |
+| Settings and diagnostics | Backend-unavailable states remain explicit; visible system metrics are guest sourced. Hardware controls and full monitoring are not accepted. |
+| Hey PK | Deterministic/rule-based only. No neural inference, training, or model download occurred. |
 
 ## Hey PK and data status
 
 - Deterministic intent/policy benchmark: 14/14 intent cases, 14/14 policy decisions, 2/2 adversarial rejections. This is not neural inference or model-quality evaluation.
 - Dataset v2: 72 training-source examples and 34 held-out examples; checksums valid, IDs unique, zero train/eval ID overlap, zero normalized prompt duplicates/overlap, declared license GPL-2.0-or-later. This is a small baseline, not yet independently quality-reviewed.
-- Training and neural inference were not run. Fresh `--preflight-only` measured 589,815,808 bytes available RAM (~563 MiB), 6,162,481,152 bytes free GPU memory, no local model/weights or model license, and missing `torch`, `transformers`, `datasets`, and `peft`. The conservative 4 GiB system-RAM gate blocks training; GPU memory does not substitute for it. No model was downloaded.
+- Training and neural inference were not run. Fresh `--preflight-only` measured 599,875,584 bytes available RAM (~572 MiB), 6,028,265,472 bytes free GPU memory, no local model/weights or model license, and missing `torch`, `transformers`, `datasets`, and `peft`. The conservative 4 GiB system-RAM gate blocks training; GPU memory does not substitute for it. No model was downloaded.
 
 ## Product direction
 
-The first multi-window foundation is Sway, packaged as an opt-in session while Cage remains the boot default. The architecture decision and limits are in [ADR-005](docs/adr/ADR-005-native-desktop-foundation.md). A current-source Sway guest boot and separate `foot` shell are verified; stable launcher-driven app lifecycle and resilient compositor input remain open. Files, functional hardware settings, full system monitoring, package management, local neural inference/training, secure updates, recovery, and public installation remain incomplete.
+The first multi-window foundation is Sway, packaged as an opt-in session while Cage remains the boot default. The architecture decision and limits are in [ADR-005](docs/adr/ADR-005-native-desktop-foundation.md). A current-source Sway guest boot and separate `foot` shell are verified; the launch binding has a no-repeat guard, but more repeat and workspace testing is open. Files, functional hardware settings, full system monitoring, package management, local neural inference/training, secure updates, recovery, and public installation remain incomplete.
 
 ## Build and preview
 
@@ -55,6 +64,8 @@ Boot reliability, a usable multi-window desktop, real allowlisted apps, verified
 
 ## Documentation
 
+- [Prompt 1 verification - 2026-12-08](docs/testing/PROMPT1-VERIFICATION-20261208.md)
+- [Complete 27-item product requirements inventory](docs/testing/PRODUCT-REQUIREMENTS-INVENTORY.md)
 - [Acceptance matrix](docs/testing/ACCEPTANCE-MATRIX.md)
 - [Display reliability report and exact-build evidence](docs/testing/DISPLAY-RELIABILITY-REPORT.md)
 - [Interactive preview guide](docs/development/INTERACTIVE-PREVIEW.md)

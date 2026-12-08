@@ -18,6 +18,7 @@ GRAPHICAL_MODE=false
 PREVIEW_MODE=false
 
 SNAPSHOT_MODE=false
+QMP_KEYBOARD_ONLY=false
 
 for arg in "$@"; do
   case "$arg" in
@@ -37,6 +38,9 @@ for arg in "$@"; do
     --snapshot)
       SNAPSHOT_MODE=true
       ;;
+    --qmp-keyboard-only)
+      QMP_KEYBOARD_ONLY=true
+      ;;
     --timeout=*)
       TIMEOUT_SECS="${arg#*=}"
       ;;
@@ -47,7 +51,7 @@ for arg in "$@"; do
       SMP_CORES="${arg#*=}"
       ;;
     --help|-h)
-      echo "Usage: $0 [--image=path] [--test] [--graphical] [--preview] [--snapshot] [--timeout=90] [--memory=1024]"
+      echo "Usage: $0 [--image=path] [--test] [--graphical] [--preview] [--snapshot] [--qmp-keyboard-only] [--timeout=90] [--memory=1024]"
       exit 0
       ;;
     *)
@@ -116,6 +120,7 @@ fi
 TMP_QEMU="$(mktemp -d /var/tmp/pkos-qemu.XXXXXX)"
 NOVNC_PID=""
 QEMU_PID=""
+QEMU_STARTED=false
 # shellcheck disable=SC2317 # Invoked indirectly by the EXIT trap.
 cleanup() {
   local status=$?
@@ -131,6 +136,16 @@ cleanup() {
   fi
   if [ -d "${TMP_QEMU}" ]; then
     rm -rf "${TMP_QEMU}"
+  fi
+  # Control sockets may live outside TMP_QEMU when callers provide explicit
+  # paths. Remove only socket nodes from a VM this runner actually started.
+  if [ "${QEMU_STARTED}" = true ]; then
+    if [ -n "${MONITOR_SOCK:-}" ] && [ -S "${MONITOR_SOCK}" ]; then
+      rm -f -- "${MONITOR_SOCK}"
+    fi
+    if [ -n "${QMP_SOCKET:-}" ] && [ -S "${QMP_SOCKET}" ]; then
+      rm -f -- "${QMP_SOCKET}"
+    fi
   fi
   return "${status}"
 }
@@ -207,8 +222,10 @@ if [ "${GRAPHICAL_MODE}" = true ]; then
 # Optional QMP input channel for repeatable guest UI acceptance. The tablet
 # provides absolute pointer coordinates without relying on a host GUI client.
 if [ -n "${QMP_SOCKET}" ]; then
-  QEMU_ARGS+=("-usb" "-device" "usb-tablet,id=pkos-acceptance-tablet"
-    "-qmp" "unix:${QMP_SOCKET},server=on,wait=off")
+  if [ "${QMP_KEYBOARD_ONLY}" = false ]; then
+    QEMU_ARGS+=("-usb" "-device" "usb-tablet,id=pkos-acceptance-tablet")
+  fi
+  QEMU_ARGS+=("-qmp" "unix:${QMP_SOCKET},server=on,wait=off")
 fi
 else
   echo "  * Display Mode: Headless Serial Console (-nographic)"
@@ -232,6 +249,7 @@ if [ "${TEST_MODE}" = false ]; then
       echo "  * Launching PK-OS virtual machine in background..."
       qemu-system-x86_64 "${QEMU_ARGS[@]}" "${SERIAL_ARGS[@]}" &
       QEMU_PID=$!
+      QEMU_STARTED=true
 
       echo "  * Verifying VNC backend (:5999) and noVNC proxy (:6080) endpoint reachability..."
       VERIFIED=false
@@ -318,6 +336,7 @@ assert res.status == 200
         echo "[ACTION] Launching tracked graphical QEMU process..."
         qemu-system-x86_64 "${QEMU_ARGS[@]}" "${SERIAL_ARGS[@]}" &
         QEMU_PID=$!
+        QEMU_STARTED=true
         echo "  * QEMU PID: ${QEMU_PID}"
         echo "  * HMP socket: ${MONITOR_SOCK}"
         echo "  * QMP socket: ${QMP_SOCKET}"
@@ -335,6 +354,7 @@ assert res.status == 200
         exit "${QEMU_EXIT_STATUS}"
       else
         echo "[ACTION] Launching interactive graphical QEMU session..."
+        QEMU_STARTED=true
         qemu-system-x86_64 "${QEMU_ARGS[@]}" "${SERIAL_ARGS[@]}"
       fi
     fi
@@ -355,6 +375,7 @@ else
   # Start QEMU in background writing serial console to BOOT_LOG
   qemu-system-x86_64 "${QEMU_ARGS[@]}" -serial "file:${BOOT_LOG}" &
   QEMU_PID=$!
+  QEMU_STARTED=true
 
   echo "  * QEMU PID: ${QEMU_PID}"
   echo "  * Logging serial console to: ${BOOT_LOG}"

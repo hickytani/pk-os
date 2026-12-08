@@ -34,6 +34,19 @@ class TestQemuRunnerLifecycle(unittest.TestCase):
         self.assertIn('[ -S "${MONITOR_SOCK}" ]', RUNNER)
         self.assertIn('[ -S "${QMP_SOCKET}" ]', RUNNER)
 
+    def test_runner_removes_only_its_created_control_socket_nodes(self):
+        self.assertIn('QEMU_STARTED=false', RUNNER)
+        self.assertIn('QEMU_STARTED=true', RUNNER)
+        self.assertIn('if [ "${QEMU_STARTED}" = true ]; then', RUNNER)
+        self.assertIn('if [ -n "${MONITOR_SOCK:-}" ] && [ -S "${MONITOR_SOCK}" ]; then', RUNNER)
+        self.assertIn('if [ -n "${QMP_SOCKET:-}" ] && [ -S "${QMP_SOCKET}" ]; then', RUNNER)
+
+    def test_runner_can_keep_qmp_keyboard_without_installing_absolute_tablet(self):
+        self.assertIn('QMP_KEYBOARD_ONLY=false', RUNNER)
+        self.assertIn('--qmp-keyboard-only)', RUNNER)
+        self.assertIn('if [ "${QMP_KEYBOARD_ONLY}" = false ]; then', RUNNER)
+        self.assertIn('"-device" "usb-tablet,id=pkos-acceptance-tablet"', RUNNER)
+
 
 if __name__ == "__main__":
     unittest.main()

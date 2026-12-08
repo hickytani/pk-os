@@ -23,6 +23,7 @@ from shell.src.ui.gui import (  # noqa: E402
     check_endpoint_reachability,
     desktop_session_label,
     desktop_app_available,
+    application_launch_feedback,
 )
 
 
@@ -93,6 +94,29 @@ class TestSessionAwareApplications(unittest.TestCase):
         self.assertTrue(desktop_app_available("sway", "terminal"))
         for app in ("files", "browser", "editor"):
             self.assertFalse(desktop_app_available("sway", app))
+
+    def test_sway_dispatch_is_not_presented_as_a_started_window(self):
+        title, message, succeeded = application_launch_feedback(
+            "terminal", {"ok": True, "text": "Launch request for 'terminal' was accepted by the Sway session."}
+        )
+        self.assertEqual(title, "Launch request sent")
+        self.assertIn("accepted by the Sway session", message)
+        self.assertTrue(succeeded)
+
+    def test_launch_guard_suppresses_duplicates_but_allows_later_intentional_launches(self):
+        from shell.src.ui.application_lifecycle import LaunchGuard
+        guard = LaunchGuard(duplicate_window_seconds=0.25)
+        self.assertTrue(guard.accept("terminal", now=10.0))
+        self.assertFalse(guard.accept("terminal", now=10.10))
+        self.assertTrue(guard.accept("terminal", now=10.30))
+
+    def test_missing_sway_session_is_presented_as_an_error(self):
+        title, message, succeeded = application_launch_feedback(
+            "terminal", {"ok": False, "detail": "no active Sway session was found"}
+        )
+        self.assertEqual(title, "Application unavailable")
+        self.assertIn("Could not launch terminal", message)
+        self.assertFalse(succeeded)
 
 
 class TestIntelligenceClient(unittest.TestCase):
@@ -197,6 +221,7 @@ class TestHeadlessShellSurface(unittest.TestCase):
         surface = HeadlessShellSurface()
         surface.launch_app("terminal")
         self.assertIn("terminal", surface.launched_apps)
+        self.assertEqual(surface.window_manager.window_count, 0)
         self.assertEqual(surface.history[-1]["action"], "launch_app")
         self.assertEqual(surface.history[-1]["app_id"], "terminal")
 

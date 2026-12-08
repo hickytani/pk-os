@@ -46,6 +46,12 @@ class TestPKIntelligence(unittest.TestCase):
 
         self.assertEqual(result, str(socket_path))
 
+    def test_intelligence_service_keeps_runtime_sockets_visible_and_home_hidden(self):
+        service = (_REPO_ROOT / "intelligence/src/pk-intelligenced.service").read_text(encoding="utf-8")
+        self.assertIn("ProtectHome=false", service)
+        self.assertIn("InaccessiblePaths=-/home -/root", service)
+        self.assertNotIn("\nProtectHome=true\n", service)
+
     def test_tool_registry_contains_default_tools(self):
         self.assertIsNotNone(self.registry.get("launch_application"))
         self.assertIsNotNone(self.registry.get("get_system_status"))
@@ -54,13 +60,13 @@ class TestPKIntelligence(unittest.TestCase):
 
     def test_launch_application_tool_success(self):
         tool = self.registry.get("launch_application")
-        process = SimpleNamespace(pid=1234, wait=Mock(side_effect=subprocess.TimeoutExpired("pk-terminal", 0.25)))
-        with patch("intelligence.src.tools.shutil.which", return_value="/usr/bin/pk-terminal"), patch(
+        process = SimpleNamespace(pid=1234, wait=Mock(side_effect=subprocess.TimeoutExpired("pk-browser", 0.25)))
+        with patch("intelligence.src.tools.shutil.which", return_value="/usr/bin/pk-browser"), patch(
             "intelligence.src.tools.subprocess.Popen", return_value=process
         ) as launch:
-            res = tool.execute({"app_id": "terminal"})
+            res = tool.execute({"app_id": "browser"})
         self.assertTrue(res.success)
-        self.assertEqual(res.output["launched"], "terminal")
+        self.assertEqual(res.output["launched"], "browser")
         self.assertEqual(res.output["pid"], 1234)
         launch.assert_called_once()
         process.wait.assert_called_once_with(timeout=0.25)
@@ -86,6 +92,30 @@ class TestPKIntelligence(unittest.TestCase):
             ],
         )
 
+    def test_terminal_launch_fails_closed_without_active_sway_session(self):
+        tool = self.registry.get("launch_application")
+        with patch("intelligence.src.tools.shutil.which", return_value="/usr/bin/pk-terminal"), patch(
+            "intelligence.src.tools._find_sway_socket", return_value=None
+        ), patch("intelligence.src.tools.subprocess.Popen") as launch:
+            result = tool.execute({"app_id": "terminal"})
+
+        self.assertFalse(result.success)
+        self.assertEqual(result.output["status"], "session_unavailable")
+        self.assertIn("no active Sway session", result.error)
+        launch.assert_not_called()
+
+    def test_terminal_launch_fails_closed_without_swaymsg(self):
+        tool = self.registry.get("launch_application")
+        with patch("intelligence.src.tools.shutil.which", side_effect=["/usr/bin/pk-terminal", None]), patch(
+            "intelligence.src.tools._find_sway_socket", return_value="/run/user/1000/sway-ipc.test.sock"
+        ), patch("intelligence.src.tools.subprocess.Popen") as launch:
+            result = tool.execute({"app_id": "terminal"})
+
+        self.assertFalse(result.success)
+        self.assertEqual(result.output["status"], "backend_unavailable")
+        self.assertIn("swaymsg is not installed", result.error)
+        launch.assert_not_called()
+
     def test_terminal_reports_sway_dispatch_failure(self):
         tool = self.registry.get("launch_application")
         process = SimpleNamespace(pid=4321, wait=Mock(return_value=1))
@@ -100,10 +130,10 @@ class TestPKIntelligence(unittest.TestCase):
     def test_launch_application_reports_immediate_wrapper_failure(self):
         tool = self.registry.get("launch_application")
         process = SimpleNamespace(pid=1234, wait=Mock(return_value=127))
-        with patch("intelligence.src.tools.shutil.which", return_value="/usr/bin/pk-terminal"), patch(
+        with patch("intelligence.src.tools.shutil.which", return_value="/usr/bin/pk-browser"), patch(
             "intelligence.src.tools.subprocess.Popen", return_value=process
         ):
-            result = tool.execute({"app_id": "terminal"})
+            result = tool.execute({"app_id": "browser"})
 
         self.assertFalse(result.success)
         self.assertIn("exited during startup (code 127)", result.error)

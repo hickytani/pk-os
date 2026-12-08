@@ -3,33 +3,33 @@
 Status: LIVING DOCUMENT — updated 2026-11-03.
 
 The current acceptance index is the [acceptance matrix](../testing/ACCEPTANCE-MATRIX.md).
-Published `main` is `8e190fd`; current work remains uncommitted. Fresh
-working-tree Sway images (`fixed2` through `fixed4`) have booted under QEMU.
-The current `fixed4` artifact and interaction limits are recorded in the
+Current base is `eec7b95`; current work remains uncommitted. A fresh
+working-tree Sway image booted and was shut down through the guest UI. The
+latest artifact and interaction limits are recorded in the
 [acceptance matrix](../testing/ACCEPTANCE-MATRIX.md) and
-[current-source report](../testing/DISPLAY-RELIABILITY-REPORT.md#current-source-sway-acceptance--2026-11-03).
+[current-source report](../testing/DISPLAY-RELIABILITY-REPORT.md#guarded-exact-image-follow-up--2026-11-04).
 The prior Cage report’s 477 output-test errors and unknown cause remain
 historical and unresolved.
 
 Sway remains opt-in while Cage is the default. The current Sway image booted,
-the GTK shell rendered, and the `Super+Return` path opened a real `foot`
-client. The launcher button’s daemon IPC path did not produce a confirmed
-window; repeated RFB key events also generated many clients and a soft-lockup
-warning. Multi-window product acceptance is therefore open. Hey PK remains
+the GTK shell rendered, the Terminal button opened a real `foot` client, and
+a shell command returned visible guest output. One QMP `Super+Return` action
+created five clients, so repeat reliability and multi-window acceptance are
+open. Guest shutdown completed cleanly. Hey PK remains
 deterministic; no neural inference or training occurred. See
 [ADR-005](../adr/ADR-005-native-desktop-foundation.md),
 the [current acceptance matrix](../testing/ACCEPTANCE-MATRIX.md), and the
-[exact-image continuation report](../testing/DISPLAY-RELIABILITY-REPORT.md#qemu-control-and-exact-image-acceptance--2026-11-02).
+[exact-image continuation report](../testing/DISPLAY-RELIABILITY-REPORT.md#guarded-exact-image-follow-up--2026-11-04).
 
 ## Parallel product workstreams — current state
 
 | Workstream | Verified state this sprint | Next concrete milestone |
 |---|---|---|
-| W1 — QEMU/QMP/RFB reliability | Current image booted with QMP/HMP running status and healthy VNC/noVNC endpoints. RFB Super+Return repeated and spawned multiple clients; browser input not tested. Fixed3 guest shutdown passed; fixed4 stopped after input storm. | Correct key-up/repeat behavior and verify one action; test browser noVNC input and clean fixed4 poweroff. |
+| W1 — QEMU/QMP/RFB reliability | First image reproduced five clients from one QMP chord. Rebuilt Sway `--no-repeat` guard produced one client from one chord; clean guest shutdown and QEMU cleanup passed. Browser input is untested. | Identify the low-level repeat source, repeat across longer input trials, and test browser noVNC input. |
 | W2 — Cage/rendering | QEMU output is 1280×800; service uses Pixman; parser found 477 output-test failures and `-virgl`. Root cause and frame performance remain unknown. | Boot the opt-in Sway image with debug logs, compare output commit behavior, and capture renderer/frame metrics where available. |
-| W3 — Native desktop/window management | Sway boots and hosts GTK plus `foot`; RFB repeat bug undermines controlled window counts and interaction acceptance. Cage remains default. | Stabilize key input; verify independent clients, focus, move/resize, fullscreen, close, scratchpad and workspaces with exactly one event each. |
-| W4 — Functional PK applications | `pk-terminal` is in the fresh image. Sway shortcut creates a terminal; PK button response is not confirmed by a visible window. | Fix daemon-to-user Sway IPC dispatch; verify one button launch, shell commands, focus/close/exit and explicit launch failure. Then build Files. |
-| W5 — Hey PK/training | Deterministic benchmark is 14/14 intent, 14/14 policy, 2/2 adversarial. Dataset v2 is 72/34, checksums and split integrity pass. Preflight fails missing weights/license/dependencies and ~563 MiB available RAM vs 4 GiB. No training/inference. | Improve held-out semantic evaluation and prepare reviewed model/license/resource plan before adding dependencies or weights. |
+| W3 — Native desktop/window management | Sway hosts GTK and `foot`; button focus/launch and a shell command passed. Five-client repeat reproduced; tiled shell content clips. Cage remains default. | Fix single-event input and narrow-window clipping, then verify workspaces, focus, resize, fullscreen, close and process cleanup. |
+| W4 — Functional PK applications | `pk-terminal` button opened a real terminal through the daemon-to-user dispatch path and ran `echo PKOS_BUTTON_OK`. | Recheck failure and repeated-dispatch paths after input fix; then build Files. |
+| W5 — Hey PK/training | Deterministic benchmark is 14/14 intent, 14/14 policy, 2/2 adversarial. Dataset v2 is 72/34, checksums and split integrity pass. Preflight fails missing weights/license/dependencies and ~572 MiB available RAM vs 4 GiB. No training/inference. | Improve held-out semantic evaluation and prepare reviewed model/license/resource plan before adding dependencies or weights. |
 | W6 — Security/OS infrastructure | Privileged settings, secure update/recovery, and hardening are not accepted end-to-end. | Specify narrow privileged service and threat model; implement one auditable system-control path. |
 | W7 — Open distribution/CLI | Release and `pk` CLI remain roadmap work. | Define reproducible release provenance and a minimal documented developer CLI milestone. |
 

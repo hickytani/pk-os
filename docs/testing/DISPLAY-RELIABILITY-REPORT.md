@@ -352,6 +352,10 @@ are recorded in the task completion summary.
 
 ## Current-source Sway acceptance — 2026-11-03
 
+> Update: the latest exact-image continuation, input-repeat reproduction,
+> button-launch result, GUI shutdown, and final suite status are recorded in
+> [Current-source input and shutdown follow-up](#current-source-input-and-shutdown-follow-up--2026-11-03).
+
 ### Build identity
 
 The worktree is based on `main` at `8e190fd52c05c8da12a74c3690e5f0cac6b877c3`
@@ -422,10 +426,172 @@ missing `torch`, `transformers`, `datasets`, and `peft`. The conservative
 4 GiB memory gate failed. No dependency, model, or weight download occurred;
 training and inference remain blocked and were not run.
 
-The full feasible Python suite passed: **242 passed, 1 skipped** in 12.46s.
+The full feasible Python suite passed at that earlier source state: **242 passed, 1 skipped** in 12.46s.
 The skip is native Sway config validation when the host binary is unavailable.
 Regression coverage includes root-daemon discovery of a user Sway socket and
 dispatch failures, plus a single RFB chord's key-up/key-down order. The final
 `git diff --check` reported no whitespace errors;
 the full tracked and untracked working-tree diff was reviewed. No changes were
 committed or pushed.
+
+## Current-source input and shutdown follow-up — 2026-11-03
+
+### Exact image and boot
+
+The repository is based on commit `eec7b95eacf39a9fce676a61b831ff13056b1123`
+on branch `main`; this continuation preserves its uncommitted changes. The
+fresh image is
+`build/output/verification-20261103-sway-runtime-visible/pk-os-sway.raw`,
+SHA-256 `fbc23dbe0b6404b44020eed8213b39d777c20044b6122bb8e0c46b315b80f0a2`.
+The fresh rootfs archive SHA-256 is
+`afb167aef33ec1bacadcc1193576c31401c761e8fbe977d68676c3cb59b8b20e`. The
+build used `scripts/build-rootfs.sh --with-graphical --format=tar` followed by
+`scripts/assemble_phase2e_disk.py --session sway`, OVMF/KVM, 768 MiB, two CPUs,
+QEMU snapshot mode, and `virtio-vga`. The image identity at build time was
+commit `eec7b95` plus source-tree diff SHA-256
+`7d6ee04dd669634295e52483f473dad91bf5e6523be8a6fa106f0429bc2ca946` (the
+build/intelligence/shell source diff). Fresh screenshots, action evidence,
+and guest log are in
+`build/output/verification-20261103-sway-runtime-visible/interactive-no-tablet/`.
+The image digest was identical after snapshot testing.
+
+QEMU booted to the GTK/Sway desktop at 1280×800. QMP/HMP status and loopback
+VNC/noVNC TCP/HTTP health passed. Browser WebSocket and browser input remain
+untested because the browser-control host could not establish a safe current
+browser URL; direct QMP/RFB control was used instead.
+
+### Desktop interaction and repeat defect
+
+The GTK Terminal button was reached using keyboard focus and activated with
+Space. The screenshot shows one real `foot` surface and the shell prompt; the
+guest log records one `/usr/bin/pk-terminal` dispatch. In that terminal,
+`echo PKOS_BUTTON_OK` printed `PKOS_BUTTON_OK`. The UI status deliberately
+says the request is still being sent, rather than claiming a process PID or
+startup before evidence.
+
+The harness then issued one timestamped QMP `Super+Return` chord with the USB
+tablet disabled. Guest Sway logs show five
+`exec /usr/bin/pk-terminal` dispatches in roughly three seconds, and the
+captured desktop shows five tiled clients. The one-action input evidence is
+in `interactive-no-tablet/ui-input-evidence.json`; guest logs and frames are
+beside it. This reproduces an input-repeat/keyup-delivery failure beyond the
+RFB-only path. The exact source layer (harness QMP sequencing, QEMU keyboard
+state/repeat, guest input stack, or interaction under load) is not yet
+isolated. No workaround is called a fix. The multiple tiled windows also
+narrow the GTK shell until content clips; layout acceptance therefore fails
+for that state.
+
+After closing the test clients, the idle GTK view fit at 1280×800 and showed
+live load, memory, uptime, kernel, session, and display information. The
+desktop opened a guest-only GTK shutdown confirmation; keyboard focus moved
+to the explicit “Shut down PK-OS” button and accepted it. Guest logs reached
+`poweroff.target` and `reboot: Power down`. QEMU/noVNC processes, ports 5999
+and 6080, and runner-owned HMP/QMP sockets were gone after shutdown. The
+snapshot image SHA-256 remained unchanged.
+
+### Visual acceptance criteria and palette metric
+
+The historical 37.4% score is the share of sampled screenshot pixels whose
+RGB Euclidean distance from a nearest theme token is within a fixed threshold.
+It has no semantic component or text-region weighting and cannot establish
+palette compliance, contrast, layout, readability, or usability. Do not use
+it as a pass/fail visual score. Current measurable review criteria are:
+
+- At 1280×800, idle shell text and controls are fully visible with no clipping
+  or overlap; the fresh idle screenshot passes this basic viewport check.
+- Keyboard focus is visibly distinguishable; the screenshot captured a
+  dotted focus ring on the shutdown button.
+- Normal text pairs must reach 4.5:1 contrast; the previously sampled five
+  theme pairs exceed that floor, but they do not constitute full surface
+  coverage.
+- In the tested tiled multi-window state, the shell content clips. That state
+  fails until the shell minimum width, responsive layout, or window policy is
+  corrected and retested.
+- User actions must produce one guest-observable effect per deliberate event;
+  the current shortcut fails this criterion.
+
+### AI, data, and current checks
+
+The deterministic intent benchmark remains 14/14 intent, 14/14 policy, and
+2/2 adversarial rejections. Dataset v2 remains 72 training-source and 34 held
+out examples with valid checksums, distinct IDs/splits, and GPL-2.0-or-later
+declared. No model inference or training occurred. The preflight remains
+blocked by missing weights, model-license evidence, `torch`, `transformers`,
+`datasets`, and `peft`, and 599,875,584 bytes (~572 MiB) available WSL RAM versus the conservative
+4 GiB gate. No model or dependency downloads were made.
+
+Focused input/runner/tools/GUI tests previously passed **73 tests**. The final
+full suite passed **250 tests, with 1 skipped** (native Sway validation
+unavailable on this host). `git diff --check` passed. Browser interaction,
+Sway workspace operations, and the underlying input repeat source remain open.
+
+## Guarded exact-image follow-up — 2026-11-04
+
+### Build and source identity
+
+Commit `eec7b95eacf39a9fce676a61b831ff13056b1123` on `main`, plus source diff
+SHA-256 `0073454970f17342533336874dacbef122379dbd6b8a2f29334cc9e8b5c62356`
+for `build/`, `intelligence/`, and `shell/`. A fresh graphical Bookworm rootfs
+was built with the current repository config and assembled as a Sway image.
+The rootfs is
+`build/output/verification-20261103-no-repeat/pk-os-rootfs-20261103_174355.tar.zst`
+(SHA-256 `ddb5c3d57ca4cb38bd3f6369da622b8eccc07cae6fc313439b790bb134ea6a5f`).
+The disk is
+`build/output/verification-20261103-no-repeat/pk-os-sway.raw`, 2,726,297,600
+bytes, SHA-256 `b1456a831619561a772d38510ae88592bb1f6c2f56456f6433cb0c64bc3dadca`.
+Build metadata, rootfs log, and disk assembly log are preserved in the same
+directory. The assembler returned 1 at its final checksum reread with
+`OSError: [Errno 5] Input/output error` on `/mnt/c`; Windows independently
+hashed the complete image, and QEMU booted that exact file. QEMU used OVMF,
+KVM, 768 MiB, two CPUs, `virtio-vga`, 1280×800, snapshot mode, and QMP
+keyboard-only input.
+
+### Input guard and live desktop
+
+The original fresh image in the preceding section reproduced five dispatches
+from one `Super+Return`. The Sway binding is now
+`bindsym --no-repeat $mod+Return exec /usr/bin/pk-terminal`. On this rebuilt
+image, one timestamped QMP chord produced exactly one guest Sway
+`exec /usr/bin/pk-terminal` log line and one visible `foot` client. This
+confirms that the Sway binding guard prevented repeats in this test. The
+underlying reason QEMU/guest input produced repeats remains unresolved; repeat
+across other keyboard paths and longer stress runs is still needed.
+
+Keyboard navigation opened Settings. It displayed “no verified
+display-brightness interface,” “write access unverified” for audio, and
+“wake-word detection is not available.” Hey PK displayed `RULE-BASED` and
+“no language model active”; its capability response named the deterministic
+assistant and “no LLM.” These are guest UI observations, not neural inference.
+
+Typing `set brightness to 50` into Hey PK opened an explicit “Approve this
+system change?” dialog and stated that `adjust_setting` requires user
+confirmation. Escape cancelled the prompt; the guest displayed “Request
+cancelled; no system change was made.” No approval or actual device write was
+performed.
+
+The user selected the GTK guest shutdown action, moved focus to its explicit
+confirmation button, and accepted it. The guest log reached `poweroff.target`
+and `reboot: Power down`; the runner returned QEMU status 0. No QEMU or
+websockify process remained, TCP listeners 5999/6080 were absent, and runner
+HMP/QMP sockets were removed. The image SHA-256 remained unchanged after
+snapshot testing.
+
+The idle 1280×800 GTK screenshot fits its viewport. With a real `foot` window
+tiled alongside, the GTK shell narrows and clips content; visual acceptance
+fails for that layout. The 37.4% metric measures sampled pixel proximity to
+theme RGB tokens and is not a visual quality score.
+
+The final full Python suite passed **250 tests with 1 skipped** (native Sway
+config validation is unavailable on this host); `git diff --check` passed.
+The deterministic benchmark and dataset validator reran successfully:
+14/14 intent, 14/14 policy, 2/2 adversarial, 72 train-source / 34 held-out,
+checksums valid, no duplicate prompts or split overlap, declared
+GPL-2.0-or-later. Fresh preflight measured 599,875,584 bytes (~572 MiB)
+available RAM and found no model weights/license and missing `torch`,
+`transformers`, `datasets`, and `peft`; the 4 GiB gate failed. No model was
+downloaded and no inference or training ran.
+
+Browser noVNC interaction, real compositor workspace navigation, full visual
+layout at multiple sizes, bare-metal boot, actual hardware controls, secure
+updates/recovery, hardening, open distribution, and phone/AOSP support remain
+open roadmap work.

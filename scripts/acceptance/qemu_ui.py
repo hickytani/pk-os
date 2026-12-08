@@ -15,6 +15,7 @@ import socket
 import struct
 import sys
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -66,6 +67,7 @@ class RfbInput:
 
     def __init__(self, host: str, port: int, timeout: float = 5.0):
         self.sock = socket.create_connection((host, port), timeout=timeout)
+        self._held_keys: set[int] = set()
         self.sock.settimeout(timeout)
         version = recv_exact(self.sock, 12)
         if not version.startswith(b"RFB 003."):
@@ -132,6 +134,16 @@ class RfbInput:
         raise ValueError(f"unsupported key: {key}")
 
     def _key_event(self, down: bool, keysym: int) -> None:
+        if not hasattr(self, "_held_keys"):
+            self._held_keys = set()
+        if down:
+            if keysym in self._held_keys:
+                return
+            self._held_keys.add(keysym)
+        else:
+            if keysym not in self._held_keys:
+                return
+            self._held_keys.remove(keysym)
         self.sock.sendall(struct.pack(">BBHI", 4, int(down), 0, keysym))
 
     def close(self) -> None:
@@ -205,15 +217,19 @@ class QmpInput:
             time.sleep(QMP_TEXT_INTERVAL_SECONDS)
 
     def click(self, x: int, y: int, width: int, height: int) -> None:
-        self.send(
-            {"type": "abs", "data": {"axis": "x", "value": round(x * 32767 / max(1, width - 1))}},
-            {"type": "abs", "data": {"axis": "y", "value": round(y * 32767 / max(1, height - 1))}},
-        )
+        self.move(x, y, width, height)
         self.send({"type": "btn", "data": {"down": True, "button": "left"}})
         time.sleep(0.08)
         self.send({"type": "btn", "data": {"down": False, "button": "left"}})
         # Let the toolkit process focus/activation before the next QMP key.
         time.sleep(QMP_CLICK_SETTLE_SECONDS)
+
+    def move(self, x: int, y: int, width: int, height: int) -> None:
+        """Move the QEMU absolute tablet without synthesizing a button click."""
+        self.send(
+            {"type": "abs", "data": {"axis": "x", "value": round(x * 32767 / max(1, width - 1))}},
+            {"type": "abs", "data": {"axis": "y", "value": round(y * 32767 / max(1, height - 1))}},
+        )
 
     @staticmethod
     def _qcode(key: str) -> str:
@@ -302,6 +318,7 @@ def run_steps(args: argparse.Namespace) -> dict[str, Any]:
     qmp = QmpInput(args.qmp_socket) if args.qmp_socket else None
     query_cursor = len(guest_query_log_entries(args.guest_log)) if args.guest_log else 0
     evidence = {
+        "run_started_at_utc": datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
         "framebuffer": {"width": rfb.width, "height": rfb.height, "name": rfb.name},
         "input_transport": {
             "keyboard": "RFB and QMP qcodes" if qmp else "RFB",
@@ -314,8 +331,21 @@ def run_steps(args: argparse.Namespace) -> dict[str, Any]:
     def save_evidence() -> None:
         evidence_path.write_text(json.dumps(evidence, indent=2) + "\n", encoding="utf-8")
 
+    def record_step(index: int, action: str, started_ns: int, started_utc: str, **details: Any) -> None:
+        evidence["steps"].append({
+            "index": index,
+            "event_id": f"{started_ns:x}-{index:04d}",
+            "action": action,
+            "started_at_utc": started_utc,
+            "completed_at_utc": datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
+            "elapsed_ms": round((time.monotonic_ns() - started_ns) / 1_000_000, 3),
+            **details,
+        })
+
     try:
         for index, step in enumerate(steps, start=1):
+            step_started_ns = time.monotonic_ns()
+            step_started_utc = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
             if not isinstance(step, dict) or len(step) != 1:
                 raise ValueError(f"step {index} must have exactly one action")
             action, value = next(iter(step.items()))
@@ -336,10 +366,10 @@ def run_steps(args: argparse.Namespace) -> dict[str, Any]:
                     raise ValueError(f"step {index}: expect_query requires --guest-log")
                 status, observed = wait_for_guest_query(args.guest_log, str(value), query_cursor)
                 query_cursor += len(observed)
-                evidence["steps"].append({
-                    "index": index, "action": action, "expected": str(value),
-                    "observed": observed, "status": status,
-                })
+                record_step(
+                    index, action, step_started_ns, step_started_utc,
+                    expected=str(value), observed=observed, status=status,
+                )
                 save_evidence()
                 continue
             elif action == "click":
@@ -349,6 +379,14 @@ def run_steps(args: argparse.Namespace) -> dict[str, Any]:
                     qmp.click(int(value[0]), int(value[1]), rfb.width, rfb.height)
                 else:
                     rfb.click(int(value[0]), int(value[1]))
+            elif action == "click_rfb":
+                if not qmp:
+                    raise ValueError(f"step {index}: click_rfb requires --qmp-socket")
+                if not isinstance(value, list) or len(value) != 2:
+                    raise ValueError(f"step {index}: click_rfb must be [x, y]")
+                qmp.move(int(value[0]), int(value[1]), rfb.width, rfb.height)
+                time.sleep(0.1)
+                rfb.click(int(value[0]), int(value[1]))
             elif action == "wait":
                 time.sleep(max(0, min(float(value), 10)))
             elif action == "screenshot":
@@ -361,22 +399,22 @@ def run_steps(args: argparse.Namespace) -> dict[str, Any]:
                     raise RuntimeError(response)
                 if not target.is_file() or target.stat().st_size == 0:
                     raise RuntimeError(f"QEMU did not create a screenshot: {response}")
-                evidence["steps"].append({"index": index, "action": action, "path": str(target)})
+                record_step(index, action, step_started_ns, step_started_utc, path=str(target))
                 save_evidence()
                 continue
             else:
                 raise ValueError(f"step {index}: unsupported action {action!r}")
-            evidence["steps"].append({"index": index, "action": action, "value": value})
+            record_step(index, action, step_started_ns, step_started_utc, value=value)
             save_evidence()
         return evidence
     except (OSError, RuntimeError, ValueError) as exc:
         evidence["error"] = str(exc)
         if "index" in locals() and "action" in locals():
             if not evidence["steps"] or evidence["steps"][-1].get("index") != index:
-                evidence["steps"].append({
-                    "index": index, "action": action, "value": value,
-                    "status": "INPUT_ERROR", "error": str(exc),
-                })
+                record_step(
+                    index, action, step_started_ns, step_started_utc, value=value,
+                    status="INPUT_ERROR", error=str(exc),
+                )
         save_evidence()
         raise
     finally:

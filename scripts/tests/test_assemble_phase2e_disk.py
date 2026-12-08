@@ -1,11 +1,13 @@
 """Regression coverage for boot-critical image partition validation."""
 
+import hashlib
 import struct
 
 import pytest
 
 from scripts.assemble_phase2e_disk import (
     EFI_SYSTEM_PARTITION_GUID,
+    sha256_file,
     validate_esp_boot_sector,
 )
 
@@ -52,3 +54,10 @@ def test_accepts_fat32_efi_partition(tmp_path):
     make_gpt_image(image, boot_sector)
 
     validate_esp_boot_sector(image)
+
+
+def test_sha256_file_hashes_in_memory_staging_artifact(tmp_path):
+    image = tmp_path / "staged.raw"
+    image.write_bytes(b"pk-os staged image")
+
+    assert sha256_file(image) == hashlib.sha256(b"pk-os staged image").hexdigest()
