@@ -8,6 +8,8 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
+import traceback
 from pathlib import Path
 from typing import Any
 
@@ -66,6 +68,41 @@ def _windows(node: dict):
 
 def _state_path(filename: str) -> Path:
     return Path.home() / ".config" / "pk-os" / filename
+
+
+def _log_surface(message: str) -> None:
+    line = f"{time.strftime('%Y-%m-%d %H:%M:%S')} {message.rstrip()}"
+    try:
+        path = Path.home() / ".local/state/pk-os/desktop-surface.log"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as log:
+            log.write(line + "\n")
+    except OSError:
+        pass
+    print(f"pk-desktop-surface: {line}", file=sys.stderr, flush=True)
+
+
+def _spawn_interactive(argv: list[str]) -> int | None:
+    """Start a user-facing application without the short backend-command timeout."""
+    path = Path.home() / ".local/state/pk-os/desktop-surface.log"
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        log = path.open("a", encoding="utf-8")
+        try:
+            child = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                                     start_new_session=True)
+        finally:
+            log.close()
+        _log_surface(f"spawned interactive command={argv!r} pid={child.pid}")
+        return child.pid
+    except OSError:
+        _log_surface(traceback.format_exc())
+        return None
+
+
+def launch_application_menu() -> int | None:
+    return _spawn_interactive(["/usr/bin/wofi", "--normal-window", "--show", "drun",
+                               "--style", "/home/pkos/.config/pk-os/wofi.css"])
 
 
 def load_preferences(path: Path | None = None) -> dict[str, Any]:
@@ -387,7 +424,7 @@ if GTK_AVAILABLE:
                 dock.pack_start(item, False, False, 0)
             launcher = Gtk.Button.new_from_icon_name("view-app-grid-symbolic", Gtk.IconSize.BUTTON)
             launcher.set_tooltip_text("Applications")
-            launcher.connect("clicked", lambda _b: _run(["wofi", "--normal-window", "--show", "drun", "--style", "/home/pkos/.config/pk-os/wofi.css"]))
+            launcher.connect("clicked", lambda _b: launch_application_menu())
             dock.pack_start(launcher, False, False, 0)
             dock.show_all()
             return True
@@ -501,7 +538,8 @@ if GTK_AVAILABLE:
         net.set_sensitive(net_available)
         body.pack_start(net, False, False, 0)
         volume_text, output_available, mic_available = audio_status()
-        body.pack_start(Gtk.Label(label=volume_text, xalign=0), False, False, 0)
+        volume_label = Gtk.Label(label=volume_text, xalign=0)
+        body.pack_start(volume_label, False, False, 0)
         volume = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 150, 5)
         try:
             actual_volume = float(volume_text.split("Volume:", 1)[1].strip().split()[0]) * 100
@@ -511,21 +549,30 @@ if GTK_AVAILABLE:
         volume.set_sensitive(output_available)
         volume.set_draw_value(True)
         volume.set_value_pos(Gtk.PositionType.RIGHT)
-        volume.connect("value-changed", lambda scale: _run(["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", f"{scale.get_value()/100:.2f}"]) if output_available else None)
+        def change_volume(scale: Gtk.Scale) -> None:
+            if not output_available:
+                return
+            result = _run(["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", f"{scale.get_value()/100:.2f}"])
+            if result.returncode:
+                volume_label.set_text("Volume control failed")
+                return
+            current = _run(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"])
+            volume_label.set_text(current.stdout.strip() if current.returncode == 0 else "Volume state unavailable")
+        volume.connect("value-changed", change_volume)
         body.pack_start(volume, False, False, 0)
-        mic_state = _run(["wpctl", "get-volume", "@DEFAULT_AUDIO_SOURCE@"]) if mic_available else ""
+        mic_state = _run(["wpctl", "get-volume", "@DEFAULT_AUDIO_SOURCE@"]).stdout if mic_available else ""
         mic_state_label = "Microphone · muted" if "MUTED" in mic_state else "Microphone · live"
         def toggle_microphone(button: Gtk.Button) -> None:
             _run(["wpctl", "set-mute", "@DEFAULT_AUDIO_SOURCE@", "toggle"])
-            state = _run(["wpctl", "get-volume", "@DEFAULT_AUDIO_SOURCE@"])
+            state = _run(["wpctl", "get-volume", "@DEFAULT_AUDIO_SOURCE@"]).stdout
             button.set_label("Microphone · muted" if "MUTED" in state else "Microphone · live")
         mic = _button(mic_state_label if mic_available else "Microphone control unavailable", toggle_microphone)
         mic.set_sensitive(mic_available)
         body.pack_start(mic, False, False, 0)
-        brightness = _run(["brightnessctl", "max"]) if shutil.which("brightnessctl") else ""
+        brightness = _run(["brightnessctl", "max"]).stdout.strip() if shutil.which("brightnessctl") else ""
         if brightness.isdecimal():
             maximum = max(1, int(brightness))
-            current = _run(["brightnessctl", "get"])
+            current = _run(["brightnessctl", "get"]).stdout.strip()
             level = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, maximum, max(1, maximum // 20))
             level.set_value(int(current) if current.isdecimal() else 0)
             level.set_tooltip_text("Display brightness")
@@ -536,13 +583,13 @@ if GTK_AVAILABLE:
             item = _button("Brightness · unavailable (no backlight device)", lambda _b: None)
             item.set_sensitive(False)
             body.pack_start(item, False, False, 0)
-        bt_info = _run(["bluetoothctl", "show"]) if shutil.which("bluetoothctl") else ""
+        bt_info = _run(["bluetoothctl", "show"]).stdout if shutil.which("bluetoothctl") else ""
         bt_available = "Powered:" in bt_info
         bt_powered = "Powered: yes" in bt_info
         def toggle_bluetooth(button: Gtk.Button) -> None:
-            current = _run(["bluetoothctl", "show"])
+            current = _run(["bluetoothctl", "show"]).stdout
             _run(["bluetoothctl", "power", "off" if "Powered: yes" in current else "on"])
-            latest = _run(["bluetoothctl", "show"])
+            latest = _run(["bluetoothctl", "show"]).stdout
             button.set_label("Bluetooth · on" if "Powered: yes" in latest else "Bluetooth · off")
         bt = _button(("Bluetooth · on" if bt_powered else "Bluetooth · off") if bt_available else "Bluetooth · unavailable (no adapter)", toggle_bluetooth)
         bt.set_sensitive(bt_available)
@@ -699,30 +746,39 @@ if GTK_AVAILABLE:
         global ACTIVE_APPLICATION
         args = argv or sys.argv[1:]
         mode = args[0] if args else "settings"
-        Gtk.init(None)
-        _apply_style()
-        surfaces = {"dock": _dock_surface, "settings": _settings_surface, "system-info": lambda: _info_surface(False),
-                    "display-info": lambda: _info_surface(True), "quick": _quick_surface,
-                    "notifications": _notifications_surface, "assistant": _assistant_surface,
-                    "calendar": _calendar_surface, "desktop-menu": _menu_surface}
-        if mode == "launcher":
-            return subprocess.call(["wofi", "--normal-window", "--show", "drun", "--style", "/home/pkos/.config/pk-os/wofi.css"])
-        factory = surfaces.get(mode)
-        if not factory:
-            print(f"Unknown PK desktop surface: {mode}", file=sys.stderr)
-            return 2
-        ACTIVE_APPLICATION = Gtk.Application(application_id=f"com.pkos.desktop.{mode}",
-                                             flags=Gio.ApplicationFlags.NON_UNIQUE)
         try:
+            _log_surface(f"starting mode={mode!r} uid={os.getuid()} DISPLAY={os.getenv('DISPLAY')!r} "
+                         f"WAYLAND_DISPLAY={os.getenv('WAYLAND_DISPLAY')!r} "
+                         f"XDG_RUNTIME_DIR={os.getenv('XDG_RUNTIME_DIR')!r} "
+                         f"DBUS_SESSION_BUS_ADDRESS={os.getenv('DBUS_SESSION_BUS_ADDRESS')!r}")
+            Gtk.init(None)
+            _apply_style()
+            surfaces = {"dock": _dock_surface, "settings": _settings_surface, "system-info": lambda: _info_surface(False),
+                        "display-info": lambda: _info_surface(True), "quick": _quick_surface,
+                        "notifications": _notifications_surface, "assistant": _assistant_surface,
+                        "calendar": _calendar_surface, "desktop-menu": _menu_surface}
+            if mode == "launcher":
+                return 0 if launch_application_menu() is not None else 1
+            factory = surfaces.get(mode)
+            if not factory:
+                _log_surface(f"unknown surface mode={mode!r}")
+                print(f"Unknown PK desktop surface: {mode}", file=sys.stderr)
+                return 2
+            ACTIVE_APPLICATION = Gtk.Application(application_id=f"com.pkos.desktop.{mode}",
+                                                 flags=Gio.ApplicationFlags.NON_UNIQUE)
             ACTIVE_APPLICATION.register(None)
-        except GLib.Error as exc:
-            print(f"Could not register PK surface application: {exc}", file=sys.stderr)
-            return 1
-        window = factory()
-        window.show_all()
-        if mode == "dock":
+            window = factory()
+            window.show_all()
             window.present()
+            _log_surface(f"mapped mode={mode!r} title={window.get_title()!r} "
+                         f"size={window.get_size()!r} layer_shell={GtkLayerShell is not None}")
+        except Exception:
+            detail = traceback.format_exc()
+            _log_surface(detail)
+            print(detail, file=sys.stderr)
+            return 1
         Gtk.main()
+        _log_surface(f"closed mode={mode!r}")
         return 0
 else:
     def main(argv: list[str] | None = None) -> int:

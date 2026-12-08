@@ -1,7 +1,9 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
+from shell.src.ui import desktop_surface
 from shell.src.ui.desktop_surface import load_preferences, responsive_surface_size, save_preferences, sway_theme_content
 
 
@@ -25,6 +27,19 @@ class TestDesktopSurfaceState(unittest.TestCase):
         self.assertEqual(responsive_surface_size(440, 610, 1280, 800), (440, 610))
         self.assertEqual(responsive_surface_size(440, 610, 800, 600), (440, 528))
         self.assertEqual(responsive_surface_size(440, 610, 640, 480), (440, 408))
+
+    def test_launcher_uses_unbounded_interactive_process_not_backend_timeout(self):
+        with patch.object(desktop_surface.subprocess, "Popen") as popen, \
+             patch.object(desktop_surface, "_log_surface"):
+            popen.return_value.pid = 4815
+            result = desktop_surface.launch_application_menu()
+        self.assertEqual(result, 4815)
+        self.assertEqual(
+            popen.call_args.args[0],
+            ["/usr/bin/wofi", "--normal-window", "--show", "drun",
+             "--style", "/home/pkos/.config/pk-os/wofi.css"],
+        )
+        self.assertNotIn("timeout", popen.call_args.kwargs)
 
 
 if __name__ == "__main__":

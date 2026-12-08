@@ -32,6 +32,34 @@ class TestSwaySessionPackaging(unittest.TestCase):
         self.assertIn("unavailable", blocks[2]["full_text"])
         self.assertTrue(any(token in blocks[4]["full_text"] for token in ("AC power", "Battery")))
 
+    def test_panel_microphone_status_tracks_backend_mute_state(self):
+        def backend(argv):
+            if argv[1] == "inspect":
+                return "available"
+            if argv[1:3] == ["get-volume", "@DEFAULT_AUDIO_SOURCE@"]:
+                return "Volume: 1.00 [MUTED]"
+            if argv[1:3] == ["get-volume", "@DEFAULT_AUDIO_SINK@"]:
+                return "Volume: 0.77"
+            return ""
+
+        with patch.object(PANEL_STATUS.shutil, "which", side_effect=lambda name: "/usr/bin/wpctl" if name == "wpctl" else None), \
+             patch.object(PANEL_STATUS, "_run", side_effect=backend):
+            blocks = PANEL_STATUS.system_blocks(now=0)
+        self.assertIn("Microphone muted", blocks[3]["full_text"])
+
+    def test_controls_click_dispatches_the_visible_quick_surface(self):
+        with patch.object(PANEL_STATUS.subprocess, "Popen") as popen, patch.object(PANEL_STATUS, "_log_input"):
+            PANEL_STATUS.dispatch_click({"name": "quick", "button": 1})
+        popen.assert_called_once()
+        self.assertEqual(popen.call_args.args[0], ["/usr/bin/pk-desktop-surface", "quick"])
+
+    def test_notification_middle_click_toggles_real_dnd_backend(self):
+        with patch.object(PANEL_STATUS, "_run", return_value=""), \
+             patch.object(PANEL_STATUS.subprocess, "run") as run, \
+             patch.object(PANEL_STATUS, "_log_input"):
+            PANEL_STATUS.dispatch_click({"name": "notifications", "button": 2})
+        self.assertEqual(run.call_args.args[0], ["makoctl", "mode", "-a", "do-not-disturb"])
+
     @unittest.skipIf(os.name == "nt", "Creating Unix service symlinks is not privileged on Windows")
     def test_session_selection_replaces_existing_links_idempotently(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -72,6 +100,8 @@ class TestSwaySessionPackaging(unittest.TestCase):
         self.assertIn('"usr/bin/swaybg"', disk_builder)
         self.assertIn('"usr/bin/mako"', disk_builder)
         self.assertIn('"usr/bin/foot", "usr/bin/pk-terminal"', disk_builder)
+        self.assertIn('("debian-uxterm", "footclient", "foot-server")', disk_builder)
+        self.assertNotIn('for app_id in ("foot", "xterm")', disk_builder)
         for executable in ("pk-window-switcher", "pk-workspace-switcher", "pk-control-center", "pk-panel-status", "pk-desktop-surface"):
             self.assertTrue((ROOT / "shell" / "apps" / executable).is_file())
             self.assertIn(executable, disk_builder)
@@ -79,7 +109,7 @@ class TestSwaySessionPackaging(unittest.TestCase):
     def test_sway_config_has_real_launcher_and_second_app_shortcut(self):
         config = SWAY_CONFIG.read_text()
         css = (ROOT / "shell" / "src" / "compositor" / "sway" / "wofi.css").read_text()
-        self.assertIn("wofi --normal-window --show drun", config)
+        self.assertIn("/usr/bin/pk-desktop-surface launcher", config)
         self.assertIn("position top", config)
         self.assertIn("status_command /usr/bin/pk-panel-status", config)
         self.assertIn('"click_events": True', (ROOT / "shell" / "apps" / "pk-panel-status").read_text())

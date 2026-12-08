@@ -45,7 +45,7 @@ bar {
 
 # PK native terminal is a separate client, installed by the graphical image.
 bindsym --no-repeat $mod+Return exec /usr/bin/pk-terminal
-bindsym $mod+d exec wofi --normal-window --show drun --style /etc/pk-os/sway/wofi.css
+bindsym $mod+d exec /usr/bin/pk-desktop-surface launcher
 bindsym $mod+Tab exec /usr/bin/pk-window-switcher
 bindsym $mod+grave exec /usr/bin/pk-workspace-switcher
 bindsym $mod+comma exec /usr/bin/pk-desktop-surface settings

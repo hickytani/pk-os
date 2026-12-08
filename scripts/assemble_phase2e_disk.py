@@ -254,7 +254,10 @@ def main():
 
         hidden_apps = MNT_ROOT / "usr" / "local" / "share" / "applications"
         hidden_apps.mkdir(parents=True, exist_ok=True)
-        for app_id in ("foot", "xterm"):
+        # Keep one XTerm desktop entry as a distinct launchable application.
+        # UXTerm duplicates XTerm, while Foot Client/Server are implementation
+        # helpers rather than user-facing applications.
+        for app_id in ("debian-uxterm", "footclient", "foot-server"):
             (hidden_apps / f"{app_id}.desktop").write_text(
                 f"[Desktop Entry]\nType=Application\nName={app_id} (internal)\nNoDisplay=true\n",
                 encoding="utf-8",
