@@ -1,5 +1,39 @@
 # Prompt 2 Desktop Completion Attempt — 2026-12-08
 
+## Internal command-line guest continuation (2026-12-08)
+
+**Status remains PARTIAL.** To avoid interrupting the user's host desktop, this
+continuation used the existing QEMU OVMF snapshot guest with local RFB/QMP
+input and HMP screenshots. No Chrome/noVNC browser interaction was used in
+this continuation. These direct guest checks are not counted as browser
+acceptance.
+
+- Exact image tested: `build/output/verification-20261208-prompt2-final2/pk-os-sway.raw`
+- SHA-256 verified before boot:
+  `f749c3ca25aa4d3e6815abd1127af232e5df82e5fe6641b45d5659c53b3e65c1`
+- Direct-input evidence: `build/output/verification-20261208-prompt2-internal/`
+- Input sequence log: `ui-input-evidence.json`; guest serial log:
+  `qemu-boot.log`; HMP screenshots: `desktop-initial.ppm`,
+  `controls-open-2.ppm`, `volume-changed.ppm`, `microphone-toggled.ppm`,
+  `controls-reopened-2.ppm`.
+- Controls opened visibly after a panel click (`panel event name='quick'`,
+  launched PID 903, then mapped `PK Quick Settings` at 487x610). No traceback or
+  Quick Settings exception was found in this guest log.
+- Clicking the volume scale changed the surface readout from 1.00 to 0.38;
+  the panel then showed `Audio · 0.38 [MUTED]` after the microphone was toggled.
+  The surface changed from `Microphone · live` to `Microphone · muted`.
+- NetworkManager, backlight, Bluetooth adapter and color-temperature service
+  were unavailable in this VM; the respective controls were visibly disabled.
+  The surface reported no battery. Those unavailable actions were not counted
+  as supported controls.
+- The close button dismissed the surface. Subsequent direct clicks did not
+  produce a second `quick` panel event or a visible reopened surface. Reopen
+  and persistence remain **unverified**. The guest log also has no `closed
+  mode='quick'` line after dismissal, so process cleanup is unverified.
+- Source was not changed and no image was rebuilt during this continuation.
+  Dock, multi-window, workspace, notification/DND, smaller resolution and the
+  20-state visual suite remain outstanding. Prompt 2 is not complete.
+
 ## Final continuation verification (2026-12-08)
 
 **Status: PARTIAL.** The immediate Quick Settings crash was fixed and the
