@@ -73,13 +73,12 @@ Invoke the Linux image build pipeline via the Windows dispatcher:
 Execute component test suites in WSL2:
 
 ```bash
-# Shell token, lifecycle, and layout tests:
-python3 -m unittest discover -s shell/tests -p "test_*.py"
-
-# PK Intelligence safety, tool registry, and benchmark tests:
-python3 -m unittest discover -s intelligence/tests -p "test_*.py"
+# Complete shell, acceptance-script, and intelligence test suite:
+python3 -m pytest shell/tests scripts/tests intelligence/tests -q -rs
 python3 intelligence/benchmarks/eval_harness.py
 ```
+
+Install `python3-pytest` in WSL2 if pytest is missing.
 
 ---
 
@@ -144,7 +143,7 @@ If you are working directly inside a Linux host or inside a WSL2 bash shell:
 ```bash
 # 1. Install prerequisites (Debian/Ubuntu)
 sudo apt-get update && sudo apt-get install -y \
-  git python3 python3-pip debootstrap mmdebstrap systemd-container \
+  git python3 python3-pip python3-pytest debootstrap mmdebstrap systemd-container \
   cryptsetup-bin qemu-system-x86 ovmf xorriso shellcheck yamllint \
   nodejs npm
 

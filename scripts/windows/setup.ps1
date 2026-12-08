@@ -101,6 +101,7 @@ $linuxPackages = @(
     "yamllint",
     "build-essential",
     "python3-pip",
+    "python3-pytest",
     "nodejs",
     "npm"
 )

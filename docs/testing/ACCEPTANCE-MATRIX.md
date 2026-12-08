@@ -2,12 +2,11 @@
 
 ## Prompt 1 implementation milestone - 2026-12-08
 
-This working-tree milestone adds application lifecycle discovery, launch guard state,
-and RFB held-key deduplication with focused regression coverage. The fresh image
-booted to Sway and logged a `foot` surface, but terminal I/O, pointer, repeat-storm,
-and shutdown acceptance remain unverified. See
-[Prompt 1 verification record](PROMPT1-VERIFICATION-20261208.md) and the complete
-scope is in the [27-item product inventory](PRODUCT-REQUIREMENTS-INVENTORY.md).
+Commit `0a56483` is the final verified Prompt 1 source. The final image booted to
+Sway; terminal launch, home-directory shell I/O, focus switching, close, held-key
+repeat protection, and graceful shutdown passed. Browser noVNC input and tiled
+dashboard layout remain open. See the [Prompt 1 verification record](PROMPT1-VERIFICATION-20261208.md)
+and the [27-item product inventory](PRODUCT-REQUIREMENTS-INVENTORY.md).
 
 ## Guarded exact-image follow-up — 2026-11-04
 

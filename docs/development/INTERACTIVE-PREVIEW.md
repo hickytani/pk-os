@@ -74,6 +74,20 @@ If the guest is unresponsive or you need to exit immediately:
 
 ## 4. Desktop Navigation & Acceptance Evidence
 
+### Final Prompt 1 exact-image run — 2026-12-08
+
+Image `build/output/verification-20261208-prompt1-final-0a56483/pk-os-sway.raw`
+(SHA-256 `e7f6c121fe50b6b18579d98d47add227d8a9ef4c4e14ef84342fc6a13d324553`)
+was freshly assembled from commit `0a56483` with the same-day cached graphical
+rootfs archive. Two OVMF/KVM snapshot runs (768 MiB, two CPUs) reached Sway
+`Session ACTIVE`. RFB launched the Terminal button; QMP commands verified
+`/home/pkos`, output and exit status. Two terminal windows, focus switching,
+closing one while the other remained usable, and a 1.5-second held shortcut
+that created one window all passed. Both guests reached `poweroff.target` and
+QEMU exited 0. The guest used Pixman software rendering. Browser WebSocket input
+was not tested; the dashboard clips in a tiled terminal layout. Full details and
+evidence paths are in the [verification record](../testing/PROMPT1-VERIFICATION-20261208.md).
+
 ### Latest exact-image run — 2026-11-04
 
 Follow-up image: `build/output/verification-20261103-no-repeat/pk-os-sway.raw`

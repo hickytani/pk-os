@@ -32,7 +32,7 @@ check "markdownlint"   markdownlint-cli2
 
 echo ""
 echo "-- Optional / Phase 1+ tools --"
-for tool in python3 qemu-system-x86_64 mmdebstrap debootstrap xorriso veritysetup cryptsetup; do
+for tool in python3 pytest qemu-system-x86_64 mmdebstrap debootstrap xorriso veritysetup cryptsetup; do
   if command -v "$tool" &>/dev/null; then
     echo "  OK  $tool (installed)"
   else
