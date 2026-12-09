@@ -144,11 +144,17 @@ earlier Prompt 3 image; final10 below is the newer exact image.
   layer-shell zone. Settings is tiled so Sway uses the usable work area.
   Screenshots were reviewed at 1280×800, 1024×768 and 800×600; narrower tiled
   arrangements still clip Files/Store content and are a visual blocker.
-- The Settings Sound slider changed the guest default output volume from 1.00
-  to 1.21. The adjacent guest terminal returned `Volume: 1.21` from
-  `wpctl get-volume @DEFAULT_AUDIO_SINK@`. Microphone synchronization,
-  persistence, DND, display, network, Bluetooth and power changes remain
-  unverified in this continuation.
+- On exact final10, Quick Settings opened and the Sound slider moved from 1.00
+  to 0.70; later guest UI keyboard input changed it again. `wpctl status`
+  showed the PipeWire Dummy Output at 0.55, matching the panel header at
+  readback. The close button dismissed the panel; a clean close/reopen refresh
+  check remains unverified. Network, brightness, Bluetooth and night light
+  displayed as unavailable, while AC power reported no battery. Microphone
+  toggle, persistence, DND, display, network, Bluetooth and power actions
+  remain unverified. New screenshots include
+  `final10c-controls-open2.png`, `final10c-controls-volume-changed.png`,
+  `final10c-wpctl-status.png` and `final10c-panel-dismissed.png` in the guest
+  evidence directory.
 - Exact final image:
   `build/output/verification-20261209-prompt31/final10/pk-os-sway.raw`,
   SHA-256 `07f1ce76cbc3494677081431e9df65b443b53d0b02c736832a08e7294ab8f74b`.

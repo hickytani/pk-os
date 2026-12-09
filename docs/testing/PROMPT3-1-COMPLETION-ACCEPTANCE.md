@@ -22,6 +22,14 @@ verified. Prompt 3 and Prompt 2 remain independently PARTIAL.
     all five app launcher launches at 1280×800, app views at 1024×768 and
     800×600, the Files More actions menu, Files folder creation and terminal
     readback. `visual-review-contact.png` is the reviewed app/resolution sheet.
+  - Exact-image Quick Settings evidence from the additional final10 boot:
+    `final10c-controls-open2.png` shows the surface and truthful unavailable
+    device/service states; `final10c-controls-volume-changed.png` shows the
+    volume slider at 0.70; `final10c-wpctl-status.png` shows the PipeWire
+    Dummy Output at 0.55 after subsequent guest UI keyboard input; and
+    `final10c-panel-dismissed.png` shows dismissal. The panel header and guest
+    `wpctl status` agreed at 0.55. A clean close/reopen refresh check was not
+    completed, so persistence/reopen remains unverified.
   - Final guest shutdown was requested using QMP ACPI `system_powerdown`; the
     QEMU runner exited cleanly.
 - Interaction used the repository's local RFB/QMP tools. No Chrome or browser
@@ -50,7 +58,7 @@ verified. Prompt 3 and Prompt 2 remain independently PARTIAL.
 |---|---|---|
 | Launcher discovery | **PASS** | All five apps were searched and launched from Wofi at 1280×800 and 800×600. The final10 1024×768 run also launched each entry, but accumulated tiled windows make that a poor standalone layout acceptance. Icons and names appeared in the launcher. |
 | PK Files | **PARTIAL** | “More actions” opened and displayed Cut, Paste, Duplicate, Move to Trash, Restore, Properties, Grid/List and Trash. GUI-created `/home/pkos/PK31-Acceptance` was confirmed from the guest Terminal. Rename/copy/move/trash/restore/open/search/sort/hidden/properties/error/traversal operations remain untested. Narrow tiles still constrain the file listing and some right-side controls. |
-| PK Settings | **PARTIAL** | Sound slider changed output from 1.00 to 1.21; adjacent guest `wpctl get-volume @DEFAULT_AUDIO_SINK@` returned `Volume: 1.21`. Reopen persistence, mute/microphone, DND, display changes, network state, Bluetooth, power and unsupported control states were not fully tested in this final run. |
+| PK Settings | **PARTIAL** | On the exact final10 image, Quick Settings opened. The volume slider moved from 1.00 to 0.70; subsequent guest UI keyboard input changed it again, and `wpctl status` showed the PipeWire Dummy Output at 0.55, matching the panel header. Network, brightness, Bluetooth and night light were truthfully reported unavailable; AC power reported no battery. The close button dismissed the panel. Clean close/reopen refresh, mic toggle, DND, display settings, and backend persistence remain unverified. |
 | PK System Monitor | **PARTIAL** | Overview rendered CPU, memory, swap, uptime, load and root filesystem values; tabs for Processes, Filesystems, Network and Hardware were visible. No source-value comparison, refresh behavior, safe SIGTERM, permission denial or detail-page acceptance was done here. |
 | PK Store | **PARTIAL** | Installed catalog reported 381 records. Package-name/description search, empty/reset results, APT previews, offline/missing repo errors, invalid packages and privileged-action explanations remain untested. In narrow tiled layouts some columns are truncated. No package changes were attempted. |
 | PK Text Editor | **PARTIAL** | PK Text Editor was discoverable and launched Nano from Wofi at the tested sizes. A save/readback was demonstrated on the prior Prompt 3 image, not repeated on final10. MIME association and safe/missing path behavior remain untested on final10. |
@@ -86,3 +94,7 @@ Prompt 2's own desktop, workspace and notification acceptance remains PARTIAL.
 - Pushed to `origin/main`; `git ls-remote origin refs/heads/main` returned the
   same full commit hash.
 - Working tree was clean after the push.
+- Follow-up documentation commit: `e59a04f3d924a1bd81f2fffef59e377d3f20fb0a`
+  (`Record Prompt 3.1 remote verification`); it was pushed to `origin/main` and
+  the remote ref matched that hash at that verification point. The additional
+  final10 Settings evidence below is a later verification run.
