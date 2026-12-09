@@ -81,6 +81,8 @@ and persistence coverage, Monitor source comparisons and safe process behavior,
 Store search/simulation/error coverage, and final-image editor save/readback.
 Prompt 2's own desktop, workspace and notification acceptance remains PARTIAL.
 
-Git publication is pending in this report and must be completed after the
-documentation and source changes are reviewed: commit only the intended Prompt
-3.1 changes, push to `origin/main`, and record the verified remote commit.
+- Commit: `d1b139d9c2a39279d21098f33a9f74a8223b2b52`
+  (`Improve PK app discovery and responsive layouts`).
+- Pushed to `origin/main`; `git ls-remote origin refs/heads/main` returned the
+  same full commit hash.
+- Working tree was clean after the push.
