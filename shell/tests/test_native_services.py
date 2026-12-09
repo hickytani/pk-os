@@ -129,6 +129,14 @@ class TestSystemService(unittest.TestCase):
                 " lo: 10 0 0 0 0 0 0 0 20 0 0 0 0 0 0 0\n", encoding="utf-8")
             self.assertEqual(SystemService.network_counters(proc), {"eth0": (100, 200)})
 
+    def test_cpu_sampling_excludes_guest_time_already_counted_in_user(self):
+        with tempfile.TemporaryDirectory() as folder:
+            proc = Path(folder)
+            (proc / "stat").write_text("cpu 100 20 30 400 10 5 5 2 50 20\n", encoding="utf-8")
+            service = SystemService(proc=proc)
+            (proc / "stat").write_text("cpu 120 20 40 420 10 5 5 2 70 20\n", encoding="utf-8")
+            self.assertEqual(service.cpu_percent(), 60.0)
+
 
 class TestTypedSettingsAndPackages(unittest.TestCase):
     def test_volume_is_range_checked_before_backend_call(self):
@@ -149,6 +157,37 @@ class TestTypedSettingsAndPackages(unittest.TestCase):
             result = PackageService().preview("demo", install=True)
         self.assertIn("Inst demo", result)
         self.assertEqual(command.call_args.args[0], ["apt-get", "-s", "install", "--", "demo"])
+
+    def test_available_package_search_explains_missing_indexes(self):
+        with patch.object(PackageService, "repository_indexes_available", return_value=False):
+            with self.assertRaisesRegex(ServiceError, "indexes are missing"):
+                PackageService().search("demo")
+
+    def test_repository_index_detection_uses_real_nonempty_package_indexes(self):
+        with tempfile.TemporaryDirectory() as folder:
+            indexes = Path(folder)
+            self.assertFalse(PackageService.repository_indexes_available(indexes))
+            (indexes / "example_Packages.lz4").write_bytes(b"index")
+            self.assertTrue(PackageService.repository_indexes_available(indexes))
+
+    def test_package_details_include_versions_sources_and_dependencies(self):
+        from subprocess import CompletedProcess
+        def fake_command(argv, timeout=4.0):
+            if argv[:2] == ["apt-cache", "policy"]:
+                return CompletedProcess(argv, 0, "demo:\n  Installed: 1.0\n  Candidate: 2.0\n  Version table:\n     2.0 500 https://repo.example stable/main\n", "")
+            if argv[:2] == ["apt-cache", "show"]:
+                return CompletedProcess(argv, 0, "Package: demo\nVersion: 2.0\nSection: utils\nAPT-Sources: https://repo.example stable/main\nDepends: libc6\nDescription: Demo utility\n", "")
+            if argv[0] == "dpkg-query":
+                return CompletedProcess(argv, 0, "installed\t1.0", "")
+            if argv[:2] == ["apt-cache", "depends"]:
+                return CompletedProcess(argv, 0, "demo\n  Depends: libc6\n", "")
+            raise AssertionError(argv)
+        with patch("shell.src.ui.native_services._command", side_effect=fake_command):
+            details = PackageService().details("demo")
+        self.assertEqual(details["Installed version"], "1.0")
+        self.assertEqual(details["Available version"], "2.0")
+        self.assertIn("stable/main", details["Repository source"])
+        self.assertEqual(details["Dependencies"], "libc6")
 
 
 if __name__ == "__main__":

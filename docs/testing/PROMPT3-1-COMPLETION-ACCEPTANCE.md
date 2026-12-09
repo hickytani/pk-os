@@ -98,3 +98,7 @@ Prompt 2's own desktop, workspace and notification acceptance remains PARTIAL.
   (`Record Prompt 3.1 remote verification`); it was pushed to `origin/main` and
   the remote ref matched that hash at that verification point. The additional
   final10 Settings evidence below is a later verification run.
+
+## Prompt 3.2 continuation — 2026-12-09
+
+**Status remains PARTIAL.** Prompt 3.2 made additional app/service changes and tested a final2 image, but did not finish the requested end-to-end acceptance. See `docs/testing/PROMPT3-2-COMPLETION-ACCEPTANCE.md` for image hash, test totals, evidence locations and per-app blockers. Final2 hash: `f4680edc2faef6b2cc088494860e9e1bc2945e1561f5ac445cb606fd2aff75a5`; regression: 300 passed, 1 skipped. Candidate final1 evidence is clearly separated because it predates the last compact layout fixes.

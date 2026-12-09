@@ -178,3 +178,9 @@ earlier Prompt 3 image; final10 below is the newer exact image.
   editor save/readback on final10, and clean two-window layouts at all target
   resolutions remain outstanding. See
   `docs/testing/PROMPT3-1-COMPLETION-ACCEPTANCE.md` for the requirement table.
+
+## Prompt 3.2 update — 2026-12-09
+
+Status remains **PARTIAL**. Source improvements include adaptive Files places/actions, Settings page picker/refresh and safer volume redraw behavior, Store search/details/index reporting, Monitor CPU accounting and narrow table scrolling. Candidate final1 guest evidence covered package search/details, Settings volume backend readback/refresh, and Files folder creation. Exact final2 image verified 1280×800 boot/shutdown, launcher search for `files`, and a two-window Files view with Home Places selected. Final2 SHA-256 is `f4680edc2faef6b2cc088494860e9e1bc2945e1561f5ac445cb606fd2aff75a5`.
+
+The full Files operation matrix, final2 Settings backend refresh, Monitor source/action checks, Store APT simulations and failure paths, final-image editor workflows, and clean one/two/three-window screenshots at all requested resolutions remain unverified. Full regression is 300 passed, 1 skipped; the host Sway parser is absent. The exact inventory remains partial for these requirements.

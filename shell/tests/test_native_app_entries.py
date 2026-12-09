@@ -67,15 +67,25 @@ class TestNativeApplicationEntries(unittest.TestCase):
 
     def test_native_layouts_reflow_and_scroll_at_tiled_sizes(self):
         source = (ROOT / "shell" / "src" / "ui" / "native_apps.py").read_text(encoding="utf-8")
-        self.assertIn("window.set_size_request(360, 280)", source)
+        self.assertIn("window.set_size_request(240, 200)", source)
         self.assertIn("actions = Gtk.FlowBox()", source)
         self.assertIn("actions.set_max_children_per_line(2)", source)
         self.assertIn('Gtk.MenuButton(label="More actions")', source)
         self.assertIn("action_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)", source)
         self.assertIn("action_scroll.set_size_request(-1, 144)", source)
+        self.assertIn('add_action("Permanently delete", lambda _b: delete_selected(False))', source)
+        self.assertIn('narrow = allocation.width < 690', source)
+        self.assertIn('menu_only = allocation.width < 500', source)
+        self.assertIn('compact = allocation.width < 760', source)
+        self.assertIn("compact_places.set_active(0)", source)
+        self.assertIn('page_picker.connect("changed"', source)
+        self.assertIn('value.set_text(services.set_volume(widget.get_value() / 100))', source)
+        self.assertNotIn('lambda widget: (set_volume(widget), show_page("Sound"))', source)
         self.assertIn("sidebar_scroller = Gtk.ScrolledWindow()", source)
         self.assertIn("notebook.set_scrollable(True)", source)
         self.assertIn('set_property("ellipsize", Pango.EllipsizeMode.END)', source)
+        self.assertIn("scroll.set_policy(Gtk.PolicyType.ALWAYS, Gtk.PolicyType.AUTOMATIC)", source)
+        self.assertIn("scroller.set_policy(Gtk.PolicyType.ALWAYS, Gtk.PolicyType.AUTOMATIC)", source)
 
     def test_settings_window_uses_compositor_work_area_at_all_resolutions(self):
         config = (ROOT / "shell" / "src" / "compositor" / "sway" / "config").read_text(encoding="utf-8")

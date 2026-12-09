@@ -94,7 +94,9 @@ if GTK_AVAILABLE:
         window.get_style_context().add_class("pk-app")
         window.set_default_size(width, height)
         # Keep this below half of an 800 px desktop so two tiled apps fit.
-        window.set_size_request(360, 280)
+        # Three side-by-side windows on an 800 px desktop are about 266 px
+        # wide. App toolbars reflow below 500 px, so keep the minimum usable.
+        window.set_size_request(240, 200)
         window.set_icon_name("applications-system")
         window.set_position(Gtk.WindowPosition.CENTER)
         window.connect("delete-event", lambda *_args: False)
@@ -197,6 +199,13 @@ if GTK_AVAILABLE:
         window = _window(app, "PK Files", 1050, 700)
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         root.pack_start(_header("PK Files", "Browse and organize your files"), False, False, 0)
+        compact_places = Gtk.ComboBoxText()
+        compact_places.set_hexpand(True)
+        compact_places.set_no_show_all(True)
+        compact_places.set_margin_start(8)
+        compact_places.set_margin_end(8)
+        root.pack_start(compact_places, False, False, 0)
+        compact_place_paths: list[Path] = []
         toolbar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         toolbar.set_border_width(10)
         current = {"path": service.home, "back": [], "forward": [], "sort": "name", "reverse": False,
@@ -242,7 +251,15 @@ if GTK_AVAILABLE:
         action_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         action_scroll.set_size_request(-1, 144)
         action_scroll.add(actions)
-        root.pack_start(action_scroll, False, False, 0)
+        action_controls = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
+        action_controls.pack_start(action_scroll, True, True, 0)
+        compact_actions = Gtk.MenuButton(label="File actions")
+        compact_actions.set_tooltip_text("Create, organize, and manage selected files")
+        compact_actions.set_no_show_all(True)
+        compact_actions.set_margin_start(8)
+        compact_actions.set_margin_end(8)
+        action_controls.pack_start(compact_actions, True, True, 0)
+        root.pack_start(action_controls, False, False, 0)
         sidebar = Gtk.ListBox()
         sidebar.set_selection_mode(Gtk.SelectionMode.NONE)
         side_scroll = Gtk.ScrolledWindow()
@@ -463,6 +480,7 @@ if GTK_AVAILABLE:
         add_action("Paste", paste)
         add_action("Duplicate", lambda _b: [service.duplicate(p) for p in selected_paths()] and refresh_view())
         add_action("Move to Trash", lambda _b: delete_selected(True))
+        add_action("Permanently delete", lambda _b: delete_selected(False))
         add_action("Restore", restore)
         add_action("Properties", properties)
         add_action("Grid / List", toggle_view)
@@ -479,7 +497,16 @@ if GTK_AVAILABLE:
         more_actions.set_popup(more_menu)
         more_actions.set_tooltip_text("More file actions")
         actions.add(more_actions)
+        compact_menu = Gtk.Menu()
+        for label, callback, _tooltip in action_definitions:
+            menu_item = Gtk.MenuItem(label=label)
+            menu_item.connect("activate", lambda _item, cb=callback: _safe_callback(cb, None))
+            compact_menu.append(menu_item)
+        compact_menu.show_all()
+        compact_actions.set_popup(compact_menu)
         for label, place in service.places():
+            compact_places.append_text(label)
+            compact_place_paths.append(place)
             item = Gtk.ListBoxRow()
             button = Gtk.Button(label=label)
             button.set_relief(Gtk.ReliefStyle.NONE)
@@ -487,6 +514,8 @@ if GTK_AVAILABLE:
             item.add(button)
             sidebar.add(item)
         root_row = Gtk.ListBoxRow()
+        compact_places.append_text("Filesystem")
+        compact_place_paths.append(Path("/"))
         root_button = Gtk.Button(label="Filesystem")
         root_button.set_relief(Gtk.ReliefStyle.NONE)
         root_button.connect("clicked", lambda _b: _safe_callback(navigate, Path("/")))
@@ -495,14 +524,38 @@ if GTK_AVAILABLE:
         for mount, fs_type in FilesService.mounted_volumes():
             if mount == "/":
                 continue
+            compact_places.append_text(f"{Path(mount).name or mount} · {fs_type}")
+            compact_place_paths.append(Path(mount))
             row = Gtk.ListBoxRow()
             button = Gtk.Button(label=f"{Path(mount).name or mount} · {fs_type}")
             button.set_relief(Gtk.ReliefStyle.NONE)
             button.connect("clicked", lambda _b, path=Path(mount): _safe_callback(navigate, path))
             row.add(button)
             sidebar.add(row)
-        window.connect("key-press-event", lambda _w, event: _files_shortcut(event, refresh_view,
-                              navigate_history, lambda: navigate(current["path"].parent), clipboard, paste))
+        window.connect("key-press-event", lambda _w, event: _files_shortcut(
+            event, refresh_view, navigate_history, lambda: navigate(current["path"].parent),
+            clipboard, paste, rename_selected, lambda: delete_selected(True),
+            lambda: delete_selected(False)))
+        compact_places.connect("changed", lambda widget: _safe_callback(
+            navigate, compact_place_paths[widget.get_active()])
+            if 0 <= widget.get_active() < len(compact_place_paths) else None)
+        compact_places.set_active(0)
+        def adapt_files(_widget, allocation) -> None:
+            narrow = allocation.width < 690
+            menu_only = allocation.width < 500
+            if narrow:
+                side_scroll.hide()
+                compact_places.show()
+            else:
+                compact_places.hide()
+                side_scroll.show()
+            if menu_only:
+                action_scroll.hide()
+                compact_actions.show()
+            else:
+                compact_actions.hide()
+                action_scroll.show()
+        window.connect("size-allocate", adapt_files)
         navigate(service.home, history=False)
         sidebar.show_all()
         return window
@@ -517,7 +570,8 @@ if GTK_AVAILABLE:
         return f"{size} B"
 
 
-    def _files_shortcut(event, refresh, history, up, clipboard, paste):
+    def _files_shortcut(event, refresh, history, up, clipboard, paste,
+                        rename=None, move_to_trash=None, permanent_delete=None):
         state = event.state & Gtk.accelerator_get_default_mod_mask()
         if state & Gdk.ModifierType.CONTROL_MASK:
             key = Gdk.keyval_name(event.keyval).lower()
@@ -533,6 +587,15 @@ if GTK_AVAILABLE:
             if key == "v":
                 paste()
                 return True
+        if event.keyval == Gdk.KEY_F2 and rename:
+            rename()
+            return True
+        if event.keyval == Gdk.KEY_Delete and state & Gdk.ModifierType.SHIFT_MASK and permanent_delete:
+            permanent_delete()
+            return True
+        if event.keyval == Gdk.KEY_Delete and move_to_trash:
+            move_to_trash()
+            return True
         if event.keyval == Gdk.KEY_BackSpace:
             up()
             return True
@@ -565,6 +628,15 @@ if GTK_AVAILABLE:
         window = _window(app, "PK Settings", 980, 680)
         outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         outer.pack_start(_header("PK Settings", "System preferences and device state"), False, False, 0)
+        nav_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        nav_row.set_border_width(8)
+        page_picker = Gtk.ComboBoxText()
+        page_picker.set_hexpand(True)
+        page_picker.set_no_show_all(True)
+        refresh_page = _button("Refresh state", lambda _b: show_page(current_page["name"]))
+        nav_row.pack_start(page_picker, True, True, 0)
+        nav_row.pack_start(refresh_page, False, False, 0)
+        outer.pack_start(nav_row, False, False, 0)
         body = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
         sidebar = Gtk.ListBox()
         sidebar.set_selection_mode(Gtk.SelectionMode.SINGLE)
@@ -585,6 +657,7 @@ if GTK_AVAILABLE:
         services = SettingsService()
         pages: dict[str, callable] = {}
         current_page = {"name": "Appearance"}
+        picker_sync = {"active": False}
 
         def clear() -> None:
             for child in content.get_children():
@@ -605,6 +678,7 @@ if GTK_AVAILABLE:
 
         def add_page(name: str, draw) -> None:
             pages[name] = draw
+            page_picker.append_text(name)
             row = Gtk.ListBoxRow()
             label = Gtk.Label(label=name, xalign=0)
             label.set_line_wrap(True)
@@ -623,6 +697,9 @@ if GTK_AVAILABLE:
 
         def show_page(name: str) -> None:
             current_page["name"] = name
+            picker_sync["active"] = True
+            page_picker.set_active(list(pages).index(name))
+            picker_sync["active"] = False
             clear()
             try:
                 pages[name]()
@@ -700,10 +777,10 @@ if GTK_AVAILABLE:
             section("Network", str(state.get("devices", state.get("message", "Unavailable"))))
             enabled = None
             if state.get("available"):
-                radio = __import__("subprocess").run(["nmcli", "radio", "wifi"], capture_output=True, text=True).stdout.strip()
-                enabled = radio == "enabled"
+                enabled = state.get("wifi_enabled")
                 toggle = Gtk.CheckButton(label="Wi-Fi radio enabled")
-                toggle.set_active(enabled)
+                toggle.set_active(bool(enabled))
+                toggle.set_sensitive(enabled is not None)
                 toggle.connect("toggled", lambda widget: (_safe_callback(services.set_wifi, widget.get_active()), show_page("Network")))
                 content.pack_start(toggle, False, False, 0)
 
@@ -718,8 +795,12 @@ if GTK_AVAILABLE:
             scale.set_value(float(match.group(1)) * 100 if match else 0)
             value = Gtk.Label(label=str(state.get("volume")), xalign=0)
             def set_volume(widget):
-                _safe_callback(lambda: value.set_text(services.set_volume(widget.get_value() / 100)))
-            scale.connect("value-changed", lambda widget: (set_volume(widget), show_page("Sound")))
+                try:
+                    value.set_text(services.set_volume(widget.get_value() / 100))
+                except ServiceError as exc:
+                    value.set_text(f"Could not change volume: {exc}")
+                    _message(window, str(exc), error=True)
+            scale.connect("value-changed", set_volume)
             content.pack_start(scale, False, False, 0)
             content.pack_start(value, False, False, 0)
             if state.get("microphone_available"):
@@ -802,6 +883,17 @@ if GTK_AVAILABLE:
                            ("Mouse and touchpad", mouse), ("Users and security", users),
                            ("Storage", storage), ("About PK-OS", about)):
             add_page(page, draw)
+        page_picker.connect("changed", lambda widget: show_page(widget.get_active_text())
+                            if not picker_sync["active"] and widget.get_active_text() in pages else None)
+        def adapt_settings(_widget, allocation) -> None:
+            compact = allocation.width < 760
+            if compact:
+                sidebar_scroller.hide()
+                page_picker.show()
+            else:
+                page_picker.hide()
+                sidebar_scroller.show()
+        window.connect("size-allocate", adapt_settings)
         sidebar.show_all()
         show_page("Appearance")
         return window
@@ -864,7 +956,9 @@ if GTK_AVAILABLE:
         controls.add(terminate)
         proc_page.pack_start(controls, False, False, 0)
         scroller = Gtk.ScrolledWindow()
-        scroller.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
+        # Process and package models can exceed a tiled window's width; keep
+        # all columns reachable through a visible horizontal scrollbar.
+        scroller.set_policy(Gtk.PolicyType.ALWAYS, Gtk.PolicyType.AUTOMATIC)
         filtered = store.filter_new()
         filter_query = {"text": ""}
         filtered.set_visible_func(lambda model, row, _data: filter_query["text"] in " ".join(
@@ -992,7 +1086,7 @@ if GTK_AVAILABLE:
             tree.append_column(view)
         scroll = Gtk.ScrolledWindow()
         scroll.set_border_width(8)
-        scroll.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
+        scroll.set_policy(Gtk.PolicyType.ALWAYS, Gtk.PolicyType.AUTOMATIC)
         scroll.add(tree)
         root.pack_start(scroll, True, True, 0)
         footer = Gtk.FlowBox()
@@ -1007,6 +1101,8 @@ if GTK_AVAILABLE:
         preview_remove = _button("Preview remove", lambda _b: preview(False))
         footer.add(preview_install)
         footer.add(preview_remove)
+        details_button = _button("Package details", lambda _b: show_details())
+        footer.add(details_button)
         root.pack_start(footer, False, False, 0)
         window.add(root)
 
@@ -1017,7 +1113,10 @@ if GTK_AVAILABLE:
                 rows = service.installed(query) if installed_only.get_active() else service.search(query)
                 for row in rows:
                     model.append([row.name, row.version, "Yes" if row.installed else "No", row.description, row.source])
-                notice.set_text(f"{len(rows)} package record(s). Metadata comes from the local dpkg database or configured signed APT indexes. Changes remain disabled.")
+                if not rows and query:
+                    notice.set_text(f"No packages match ‘{query}’ in the selected catalog. Clear the search to restore the full list.")
+                else:
+                    notice.set_text(f"{len(rows)} package record(s). Metadata comes from the local dpkg database or configured signed APT indexes. Changes remain disabled.")
             except ServiceError as exc:
                 notice.set_text(str(exc))
 
@@ -1045,6 +1144,43 @@ if GTK_AVAILABLE:
             dialog.run()
             dialog.destroy()
 
+        def show_details(*_args) -> None:
+            selection = tree.get_selection()
+            selected_model, row = selection.get_selected()
+            if row is None:
+                raise ServiceError("Select a package first")
+            name = selected_model.get_value(row, 0)
+            package_details = service.details(name)
+            dialog = Gtk.Dialog(title=f"Package details · {name}", transient_for=window,
+                                flags=Gtk.DialogFlags.MODAL)
+            dialog.add_button("Close", Gtk.ResponseType.CLOSE)
+            dialog.set_default_size(600, 460)
+            dialog.set_size_request(360, 280)
+            view = Gtk.TextView()
+            view.set_editable(False)
+            view.set_monospace(True)
+            view.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
+            view.get_buffer().set_text("\n".join(f"{key}: {value}" for key, value in package_details.items()))
+            details_scroll = Gtk.ScrolledWindow()
+            details_scroll.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
+            details_scroll.add(view)
+            dialog.get_content_area().pack_start(details_scroll, True, True, 8)
+            dialog.show_all()
+            dialog.run()
+            dialog.destroy()
+
+        tree.connect("row-activated", lambda *_args: _safe_callback(show_details))
+
+        search_timer = {"source": 0}
+        def schedule_search(_widget) -> None:
+            if search_timer["source"]:
+                GLib.source_remove(search_timer["source"])
+            def run_search() -> bool:
+                search_timer["source"] = 0
+                update()
+                return GLib.SOURCE_REMOVE
+            search_timer["source"] = GLib.timeout_add(350, run_search)
+        search.connect("search-changed", schedule_search)
         search.connect("activate", lambda _w: update())
         installed_only.connect("toggled", lambda _w: update())
         update()

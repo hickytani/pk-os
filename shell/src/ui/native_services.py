@@ -379,7 +379,9 @@ class SystemService:
     def _cpu_counters(self) -> tuple[int, int]:
         try:
             parts = (self.proc / "stat").read_text().splitlines()[0].split()[1:]
-            values = [int(x) for x in parts]
+            # Fields after steal (guest and guest_nice) are already included in
+            # user and nice. Excluding them prevents double-counting CPU time.
+            values = [int(x) for x in parts[:8]]
             return sum(values), values[3] + (values[4] if len(values) > 4 else 0)
         except (OSError, ValueError, IndexError):
             return 0, 0
@@ -569,13 +571,17 @@ class SettingsService:
         return "MUTED" in state.stdout
 
     @staticmethod
-    def network_state() -> dict[str, str | bool]:
+    def network_state() -> dict[str, str | bool | None]:
         if not shutil.which("nmcli"):
-            return {"available": False, "message": "NetworkManager is unavailable"}
+            return {"available": False, "wifi_enabled": None, "message": "NetworkManager is unavailable"}
         state = _command(["nmcli", "-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "device"])
         if state.returncode:
-            return {"available": False, "message": state.stderr.strip() or "NetworkManager query failed"}
-        return {"available": True, "devices": state.stdout.strip() or "No network devices"}
+            return {"available": False, "wifi_enabled": None,
+                    "message": state.stderr.strip() or "NetworkManager query failed"}
+        radio = _command(["nmcli", "radio", "wifi"])
+        wifi_enabled = radio.stdout.strip().lower() == "enabled" if radio.returncode == 0 else None
+        return {"available": True, "wifi_enabled": wifi_enabled,
+                "devices": state.stdout.strip() or "No network devices"}
 
     @staticmethod
     def set_wifi(enabled: bool) -> None:
@@ -754,6 +760,20 @@ class PackageInfo:
 class PackageService:
     """Unprivileged package discovery and truthful APT transaction previews."""
 
+    @staticmethod
+    def repository_indexes_available(lists_dir: Path = Path("/var/lib/apt/lists")) -> bool:
+        try:
+            return any(path.is_file() and path.stat().st_size > 0
+                       for path in lists_dir.glob("*_Packages*"))
+        except OSError:
+            return False
+
+    @staticmethod
+    def _validate_name(name: str) -> str:
+        if not name or len(name) > 100 or not all(c.isalnum() or c in "+.-_" for c in name):
+            raise ServiceError("Package name is invalid")
+        return name
+
     def installed(self, query: str = "", limit: int = 500) -> list[PackageInfo]:
         result = _command(["dpkg-query", "-W", "-f=${binary:Package}\t${Version}\t${db:Status-Status}\t${binary:Summary}\n"])
         if result.returncode:
@@ -775,6 +795,8 @@ class PackageService:
         needle = query.strip()
         if not needle or len(needle) > 100 or any(c in needle for c in "\0\n\r"):
             raise ServiceError("Enter a short package name or search term")
+        if not self.repository_indexes_available():
+            raise ServiceError("Local APT package indexes are missing. Refresh configured repositories before searching available packages.")
         result = _command(["apt-cache", "search", "--", needle], timeout=12)
         if result.returncode:
             raise ServiceError(result.stderr.strip() or "APT package metadata is unavailable")
@@ -792,8 +814,7 @@ class PackageService:
         return rows
 
     def preview(self, name: str, *, install: bool) -> str:
-        if not name or len(name) > 100 or not all(c.isalnum() or c in "+.-_" for c in name):
-            raise ServiceError("Package name is invalid")
+        self._validate_name(name)
         if not shutil.which("apt-get"):
             raise ServiceError("APT is unavailable")
         action = "install" if install else "remove"
@@ -801,3 +822,41 @@ class PackageService:
         if result.returncode:
             raise ServiceError(result.stderr.strip() or "APT could not produce a transaction preview")
         return result.stdout.strip() or "APT returned an empty transaction preview"
+
+    def details(self, name: str) -> dict[str, str]:
+        """Return package metadata from dpkg and configured APT indexes."""
+        self._validate_name(name)
+        policy = _command(["apt-cache", "policy", name], timeout=8)
+        if policy.returncode:
+            raise ServiceError(policy.stderr.strip() or "APT package policy is unavailable")
+        show = _command(["apt-cache", "show", name], timeout=8)
+        if show.returncode:
+            raise ServiceError(show.stderr.strip() or "APT package details are unavailable")
+        installed = _command(["dpkg-query", "-W", "-f=${db:Status-Status}\t${Version}", name])
+        depends = _command(["apt-cache", "depends", name], timeout=8)
+        fields: dict[str, str] = {}
+        for line in show.stdout.splitlines():
+            key, separator, value = line.partition(":")
+            if separator and key in ("Version", "Description", "Depends", "Recommends", "Section", "Maintainer", "APT-Sources"):
+                fields.setdefault(key, value.strip())
+        candidate = next((line.split(":", 1)[1].strip() for line in policy.stdout.splitlines()
+                          if line.strip().startswith("Candidate:")), "(unavailable)")
+        sources = [line.strip() for line in policy.stdout.splitlines()
+                   if re.match(r"\s*\d+\s+\S+", line)]
+        installed_version = "Not installed"
+        if installed.returncode == 0:
+            status, _, version = installed.stdout.partition("\t")
+            if status.strip() == "installed":
+                installed_version = version.strip() or "Installed version unknown"
+        dep_text = depends.stdout.strip() if depends.returncode == 0 else "Dependency metadata unavailable"
+        return {
+            "Package": name,
+            "Installed version": installed_version,
+            "Available version": candidate,
+            "Repository source": fields.get("APT-Sources") or "\n".join(sources) or "No configured source reported",
+            "Section": fields.get("Section", "Unavailable"),
+            "Maintainer": fields.get("Maintainer", "Unavailable"),
+            "Dependencies": (fields.get("Depends") or dep_text or "None reported")[:2400],
+            "Recommended packages": fields.get("Recommends", "None reported")[:1200],
+            "Description": fields.get("Description", "Unavailable")[:2400],
+        }
