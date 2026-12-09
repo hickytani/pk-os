@@ -1,10 +1,13 @@
 [Desktop Entry]
 Type=Application
 Name=PK Store
+GenericName=Software Catalog
 Comment=Discover packages and review safe APT simulations
-Exec=pk-store
+Exec=/usr/bin/pk-store
+TryExec=/usr/bin/pk-store
 Icon=software-center
 Terminal=false
 Categories=System;PackageManager;
+Keywords=software;packages;catalog;apt;
 StartupNotify=true
 StartupWMClass=org.pkos.Store

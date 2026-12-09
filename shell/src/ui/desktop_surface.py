@@ -102,6 +102,7 @@ def _spawn_interactive(argv: list[str]) -> int | None:
 
 def launch_application_menu() -> int | None:
     return _spawn_interactive(["/usr/bin/wofi", "--normal-window", "--show", "drun",
+                               "--allow-images",
                                "--style", "/home/pkos/.config/pk-os/wofi.css"])
 
 
@@ -202,6 +203,11 @@ def responsive_surface_size(width: int, height: int, available_width: int, avail
     return min(width, max(300, available_width - 28)), min(height, max(260, available_height - 72))
 
 
+def layer_exclusive_zone(dock: bool) -> int:
+    """Reserve the dock's height and bottom margin so app windows stay clear."""
+    return 96 if dock else 0
+
+
 def notification_state() -> tuple[int | None, bool, str]:
     if not shutil.which("makoctl"):
         return None, False, "Notification service unavailable"
@@ -267,7 +273,7 @@ if GTK_AVAILABLE:
         if GtkLayerShell and Gdk.Display.get_default() and Gdk.Display.get_default().get_name().startswith("wayland"):
             GtkLayerShell.init_for_window(window)
             GtkLayerShell.set_layer(window, GtkLayerShell.Layer.TOP)
-            GtkLayerShell.set_exclusive_zone(window, 0)
+            GtkLayerShell.set_exclusive_zone(window, layer_exclusive_zone(dock))
             GtkLayerShell.set_keyboard_mode(window, GtkLayerShell.KeyboardMode.NONE if dock else GtkLayerShell.KeyboardMode.ON_DEMAND)
             if dock:
                 for edge in (GtkLayerShell.Edge.LEFT, GtkLayerShell.Edge.RIGHT, GtkLayerShell.Edge.BOTTOM):

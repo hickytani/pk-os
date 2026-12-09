@@ -25,6 +25,8 @@ Environment=WLR_LIBINPUT_NO_DEVICES=1
 Environment=WLR_RENDERER=pixman
 Environment=WLR_NO_HARDWARE_CURSORS=1
 Environment=PYTHONPATH=/usr/lib/pk-os
+Environment=XDG_DATA_HOME=/home/pkos/.local/share
+Environment=XDG_DATA_DIRS=/usr/local/share:/usr/share
 Environment=XDG_SESSION_TYPE=wayland
 Environment=XDG_CURRENT_DESKTOP=pk-os
 Environment=PK_DESKTOP_SESSION=cage

@@ -160,6 +160,13 @@ class TestSwaySessionPackaging(unittest.TestCase):
         self.assertIn("resize grow width 10 px", config)
         self.assertIn("move container to workspace", config)
 
+    def test_wofi_launcher_uses_images_and_desktop_paths_are_in_session_environment(self):
+        desktop = (ROOT / "shell" / "src" / "ui" / "desktop_surface.py").read_text()
+        self.assertIn('"--allow-images"', desktop)
+        for name in ("pk-session.service", "pk-sway-session.service"):
+            unit = (ROOT / "shell" / "src" / "compositor" / name).read_text()
+            self.assertIn("Environment=XDG_DATA_DIRS=/usr/local/share:/usr/share", unit)
+
     @unittest.skipUnless(shutil.which("sway"), "Sway parser is not installed on this test host")
     def test_sway_native_config_validation(self):
         result = subprocess.run(

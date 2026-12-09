@@ -116,3 +116,59 @@ Prompt 3 implementation commit: `5441515530131dcd16504fa3b4efcb6088fd3110`
 `git ls-remote origin refs/heads/main` returned that same commit. The preceding
 local Prompt 2 documentation commits are preserved; no history reset or rewrite
 was used.
+
+## Prompt 3.1 continuation — 2026-12-09
+
+**Status remains PARTIAL.** This continuation fixed Wofi discovery and responsive
+layout defects and tested the final rebuilt image. It does not satisfy all
+Prompt 3.1 acceptance requirements. The historical findings above describe the
+earlier Prompt 3 image; final10 below is the newer exact image.
+
+- Session units now set `XDG_DATA_HOME` and `XDG_DATA_DIRS`; five app desktop
+  entries use explicit `/usr/bin` Exec/TryExec paths and launcher metadata.
+  Wofi uses `--allow-images`. The root cause was an empty session
+  `XDG_DATA_DIRS`, confirmed in the guest. All five entries were searched and
+  launched through Wofi on final10 at 1280×800. At 800×600 each app also
+  appeared in the launcher matrix; the 1024×768 matrix used final10 but had
+  multiple accumulated tiled windows, so it is not evidence of clean individual
+  app layouts at that size.
+- Files toolbar is two columns with four primary actions and a “More actions”
+  menu containing Cut, Paste, Duplicate, Move to Trash, Restore, Properties,
+  Grid/List and Trash. The menu opened in the two-window 800×600 guest.
+  A folder was created through the Files GUI and verified from a guest Terminal.
+  Other Files operations remain unverified. Its file list is compressed in
+  narrow multi-window tiling.
+- Native app windows now request a 360×280 minimum instead of 680×480. Files,
+  Settings, Monitor and Store use narrower layouts, wrapping controls,
+  ellipsized table cells and scroll containers. The dock reserves a 96 px
+  layer-shell zone. Settings is tiled so Sway uses the usable work area.
+  Screenshots were reviewed at 1280×800, 1024×768 and 800×600; narrower tiled
+  arrangements still clip Files/Store content and are a visual blocker.
+- The Settings Sound slider changed the guest default output volume from 1.00
+  to 1.21. The adjacent guest terminal returned `Volume: 1.21` from
+  `wpctl get-volume @DEFAULT_AUDIO_SINK@`. Microphone synchronization,
+  persistence, DND, display, network, Bluetooth and power changes remain
+  unverified in this continuation.
+- Exact final image:
+  `build/output/verification-20261209-prompt31/final10/pk-os-sway.raw`,
+  SHA-256 `07f1ce76cbc3494677081431e9df65b443b53d0b02c736832a08e7294ab8f74b`.
+  It was booted with OVMF/QEMU snapshot mode, 1536 MiB RAM and KVM CPU
+  acceleration. The guest used virtio-vga and the Pixman software renderer;
+  no GPU acceleration or host hardware performance is claimed.
+- Screenshots, QMP/RFB step records and serial log are under
+  `build/output/verification-20261209-prompt31/final10/guest/`. The contact
+  sheet `visual-review-contact.png` was reviewed. `qemu-boot.log` records Sway
+  startup and output detection without app traceback. Nonfatal RTKit and
+  AT-SPI service warnings remain. The QEMU VM received QMP `system_powerdown`
+  and its runner exited cleanly.
+- Full regression after the final source change:
+  **296 passed, 1 skipped**. The skipped host test is the Sway parser check
+  (`scripts/tests/test_sway_session.py`), because WSL lacks the `sway` parser;
+  the guest started Sway and reported its output config. `git diff --check`
+  passed. No Chrome/browser interaction was used.
+- Prompt 2 remains independently **PARTIAL**. Prompt 3.1 remains **PARTIAL**:
+  full Files operations, Settings service matrix and persistence, Monitor
+  comparison/process-signal behavior, Store search/simulation/error handling,
+  editor save/readback on final10, and clean two-window layouts at all target
+  resolutions remain outstanding. See
+  `docs/testing/PROMPT3-1-COMPLETION-ACCEPTANCE.md` for the requirement table.

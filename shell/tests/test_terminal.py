@@ -21,7 +21,7 @@ SPEC.loader.exec_module(pk_terminal)
 class TestPkTerminal(unittest.TestCase):
     def test_desktop_entry_uses_pk_terminal_wrapper(self):
         desktop_entry = TERMINAL_PATH.with_suffix(".desktop").read_text(encoding="utf-8")
-        self.assertIn("Exec=pk-terminal", desktop_entry)
+        self.assertIn("Exec=/usr/bin/pk-terminal", desktop_entry)
         self.assertIn("Terminal=false", desktop_entry)
 
     def test_exec_defaults_to_home_and_forwards_argv_without_shell(self):

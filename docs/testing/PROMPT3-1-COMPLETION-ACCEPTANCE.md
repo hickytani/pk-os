@@ -1,0 +1,86 @@
+# Prompt 3.1 — Native Applications Completion & Guest Acceptance
+
+**Decision: PARTIAL.** The discoverability fix and several guest operations pass
+on the exact final image. Visual responsiveness is improved, but crowded tiled
+layouts still clip content, and many required application workflows were not
+verified. Prompt 3 and Prompt 2 remain independently PARTIAL.
+
+## Final image and evidence
+
+- Final image: `build/output/verification-20261209-prompt31/final10/pk-os-sway.raw`
+- SHA-256: `07f1ce76cbc3494677081431e9df65b443b53d0b02c736832a08e7294ab8f74b`
+- The same hash was calculated on the ext4 build artifact and the preserved
+  workspace copy. The image booted through OVMF/QEMU in snapshot mode with
+  1536 MiB guest memory and KVM CPU acceleration. The display used virtio-vga
+  and the Pixman software renderer; no GPU acceleration or hardware performance
+  is claimed.
+- Exact-image evidence: `build/output/verification-20261209-prompt31/final10/guest/`
+  - `qemu-boot.log`: serial startup, Sway service and output detection; no
+    native-app traceback was found. Nonfatal RTKit and AT-SPI warnings remain.
+  - `ui-input-evidence.json` and the per-flow `*.json` files record guest input.
+  - `*.ppm` screenshots and reviewed `*.png` captures include the desktop,
+    all five app launcher launches at 1280×800, app views at 1024×768 and
+    800×600, the Files More actions menu, Files folder creation and terminal
+    readback. `visual-review-contact.png` is the reviewed app/resolution sheet.
+  - Final guest shutdown was requested using QMP ACPI `system_powerdown`; the
+    QEMU runner exited cleanly.
+- Interaction used the repository's local RFB/QMP tools. No Chrome or browser
+  session was opened.
+
+## Changes implemented
+
+- Set `XDG_DATA_HOME` and `XDG_DATA_DIRS` explicitly in both graphical session
+  units. The guest investigation found `XDG_DATA_DIRS` empty while desktop files
+  and executables existed.
+- Made the six PK launcher desktop entries use explicit `/usr/bin` `Exec` and
+  `TryExec` paths, plus generic names and search keywords. Enabled Wofi app
+  icons with `--allow-images`.
+- Reduced the GTK app minimum window size and reworked Files, Settings, Monitor
+  and Store with wrapping controls, ellipsized table cells, scroll containers
+  and narrower sidebars. Files keeps four primary actions and places the
+  remaining operations in a “More actions” menu. The dock reserves a 96 px
+  layer-shell work area. Settings uses normal Sway tiling so it receives the
+  remaining workspace area.
+- Added regression tests for launcher environment/metadata, Wofi icon support,
+  responsive app layout and dock work-area reservation.
+
+## Acceptance results
+
+| Area | Result | Evidence and remaining work |
+|---|---|---|
+| Launcher discovery | **PASS** | All five apps were searched and launched from Wofi at 1280×800 and 800×600. The final10 1024×768 run also launched each entry, but accumulated tiled windows make that a poor standalone layout acceptance. Icons and names appeared in the launcher. |
+| PK Files | **PARTIAL** | “More actions” opened and displayed Cut, Paste, Duplicate, Move to Trash, Restore, Properties, Grid/List and Trash. GUI-created `/home/pkos/PK31-Acceptance` was confirmed from the guest Terminal. Rename/copy/move/trash/restore/open/search/sort/hidden/properties/error/traversal operations remain untested. Narrow tiles still constrain the file listing and some right-side controls. |
+| PK Settings | **PARTIAL** | Sound slider changed output from 1.00 to 1.21; adjacent guest `wpctl get-volume @DEFAULT_AUDIO_SINK@` returned `Volume: 1.21`. Reopen persistence, mute/microphone, DND, display changes, network state, Bluetooth, power and unsupported control states were not fully tested in this final run. |
+| PK System Monitor | **PARTIAL** | Overview rendered CPU, memory, swap, uptime, load and root filesystem values; tabs for Processes, Filesystems, Network and Hardware were visible. No source-value comparison, refresh behavior, safe SIGTERM, permission denial or detail-page acceptance was done here. |
+| PK Store | **PARTIAL** | Installed catalog reported 381 records. Package-name/description search, empty/reset results, APT previews, offline/missing repo errors, invalid packages and privileged-action explanations remain untested. In narrow tiled layouts some columns are truncated. No package changes were attempted. |
+| PK Text Editor | **PARTIAL** | PK Text Editor was discoverable and launched Nano from Wofi at the tested sizes. A save/readback was demonstrated on the prior Prompt 3 image, not repeated on final10. MIME association and safe/missing path behavior remain untested on final10. |
+| Multi-window integration | **PARTIAL** | Terminal and Files were visible side by side at 800×600 and focus remained usable. Three-window captures show substantial clipping in Files/Store. Dock pinning, persistence, independent focus/close/reopen lifecycle and duplicate prevention remain unverified. |
+| Responsive visual review | **PARTIAL** | Captures were made at 1280×800, 1024×768 and 800×600. The screenshots were reviewed via `visual-review-contact.png`; full-width screens fit more content, but small tiled arrangements clip Files/Store and compress Settings navigation. A clean, isolated five-app layout acceptance at each resolution remains outstanding. |
+| Exact-image boot and shutdown | **PASS** | Final10 checksum above; OVMF guest reached desktop and was shut down with QMP ACPI powerdown. Guest Sway reported its output config. |
+
+## Regression and security
+
+- Command: `python3 -m pytest shell/tests scripts/tests intelligence/tests -q -rs`
+- Result after the final source change: **296 passed, 1 skipped**.
+- The single skip is `scripts/tests/test_sway_session.py`'s host Sway parser
+  test because `sway` is not installed on the WSL test host. The exact image
+  started `pk-sway-session.service` and its serial log recorded Sway detecting
+  the configured `Virtual-1` output; this is guest startup evidence, not a
+  substitute for the missing host parser test.
+- `git diff --check`: passed.
+- Existing service tests continue covering traversal rejection, symlink handling,
+  no-overwrite copy/move and trash behavior. This continuation did not rerun
+  adversarial guest filesystem tests. Store install/remove remained disabled;
+  no package changes were performed. Process termination was not exercised.
+
+## Remaining blockers and publication
+
+Prompt 3.1 is **PARTIAL**, not COMPLETE. The key remaining blockers are clean
+responsive multi-window layouts, the Files operation matrix, Settings backend
+and persistence coverage, Monitor source comparisons and safe process behavior,
+Store search/simulation/error coverage, and final-image editor save/readback.
+Prompt 2's own desktop, workspace and notification acceptance remains PARTIAL.
+
+Git publication is pending in this report and must be completed after the
+documentation and source changes are reviewed: commit only the intended Prompt
+3.1 changes, push to `origin/main`, and record the verified remote commit.

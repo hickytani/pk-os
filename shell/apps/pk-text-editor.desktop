@@ -1,11 +1,14 @@
 [Desktop Entry]
 Type=Application
 Name=PK Text Editor
+GenericName=Text Editor
 Comment=Edit text files in PK Terminal
-Exec=pk-text-editor %F
+Exec=/usr/bin/pk-text-editor %F
+TryExec=/usr/bin/pk-text-editor
 Icon=accessories-text-editor
 Terminal=false
 Categories=Utility;TextEditor;
+Keywords=text;editor;document;notes;
 MimeType=text/plain;text/markdown;text/x-log;application/json;application/xml;
 StartupNotify=true
 StartupWMClass=foot

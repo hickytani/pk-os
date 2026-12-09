@@ -1,10 +1,13 @@
 [Desktop Entry]
 Type=Application
 Name=PK Files
+GenericName=File Manager
 Comment=Browse and organize files
-Exec=pk-files
+Exec=/usr/bin/pk-files
+TryExec=/usr/bin/pk-files
 Icon=system-file-manager
 Terminal=false
 Categories=System;FileTools;Utility;
+Keywords=files;folders;documents;browse;manager;
 StartupNotify=true
 StartupWMClass=org.pkos.Files

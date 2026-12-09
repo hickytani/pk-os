@@ -100,6 +100,5 @@ exec /usr/bin/pk-desktop-surface dock
 # Allow the PK shell to use compositor fullscreen and keep shell windows
 # reachable by their actual Wayland app_id/title.
 for_window [app_id="pk-shell"] border normal 3
-for_window [title="PK Settings"] floating enable, resize set 440 570, move position center
 for_window [title="Hey PK"] floating enable, resize set 450 540, move position center
 for_window [app_id="wofi"] floating enable, resize set 640 400, move position center

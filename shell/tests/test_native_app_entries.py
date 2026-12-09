@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 
 
+
 ROOT = Path(__file__).resolve().parents[2]
 APPS = ROOT / "shell" / "apps"
 
@@ -26,10 +27,15 @@ class TestNativeApplicationEntries(unittest.TestCase):
                 parser.read(entry_path, encoding="utf-8")
                 entry = parser["Desktop Entry"]
                 self.assertEqual(entry.get("Type"), "Application")
-                expected_exec = f"{name} %F" if name == "pk-text-editor" else name
+                expected_exec = f"/usr/bin/{name} %F" if name == "pk-text-editor" else f"/usr/bin/{name}"
                 self.assertEqual(entry.get("Exec"), expected_exec)
+                self.assertEqual(entry.get("TryExec"), f"/usr/bin/{name}")
                 self.assertEqual(entry.getboolean("Terminal"), False)
                 self.assertTrue(entry.get("Name", "").startswith("PK "))
+                self.assertTrue(entry.get("GenericName"))
+                self.assertTrue(entry.get("Keywords"))
+                self.assertTrue(entry.get("Icon"))
+                self.assertTrue(entry.get("Categories"))
                 self.assertTrue(entry.get("StartupWMClass"))
 
     def test_settings_alias_is_the_only_visible_pk_settings_launcher_entry(self):
@@ -46,9 +52,34 @@ class TestNativeApplicationEntries(unittest.TestCase):
         parser = configparser.ConfigParser(interpolation=None)
         parser.read(APPS / "pk-text-editor.desktop", encoding="utf-8")
         entry = parser["Desktop Entry"]
-        self.assertEqual(entry.get("Exec"), "pk-text-editor %F")
+        self.assertEqual(entry.get("Exec"), "/usr/bin/pk-text-editor %F")
         self.assertIn("text/plain;", entry.get("MimeType", ""))
         self.assertIn("/usr/bin/nano", (APPS / "pk-text-editor").read_text(encoding="utf-8"))
+
+    def test_graphical_units_export_xdg_application_paths(self):
+        units = (ROOT / "shell" / "src" / "compositor" / "pk-session.service",
+                 ROOT / "shell" / "src" / "compositor" / "pk-sway-session.service")
+        for unit in units:
+            with self.subTest(unit=unit.name):
+                text = unit.read_text(encoding="utf-8")
+                self.assertIn("Environment=XDG_DATA_HOME=/home/pkos/.local/share", text)
+                self.assertIn("Environment=XDG_DATA_DIRS=/usr/local/share:/usr/share", text)
+
+    def test_native_layouts_reflow_and_scroll_at_tiled_sizes(self):
+        source = (ROOT / "shell" / "src" / "ui" / "native_apps.py").read_text(encoding="utf-8")
+        self.assertIn("window.set_size_request(360, 280)", source)
+        self.assertIn("actions = Gtk.FlowBox()", source)
+        self.assertIn("actions.set_max_children_per_line(2)", source)
+        self.assertIn('Gtk.MenuButton(label="More actions")', source)
+        self.assertIn("action_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)", source)
+        self.assertIn("action_scroll.set_size_request(-1, 144)", source)
+        self.assertIn("sidebar_scroller = Gtk.ScrolledWindow()", source)
+        self.assertIn("notebook.set_scrollable(True)", source)
+        self.assertIn('set_property("ellipsize", Pango.EllipsizeMode.END)', source)
+
+    def test_settings_window_uses_compositor_work_area_at_all_resolutions(self):
+        config = (ROOT / "shell" / "src" / "compositor" / "sway" / "config").read_text(encoding="utf-8")
+        self.assertNotIn('for_window [title="PK Settings"]', config)
 
 
 if __name__ == "__main__":

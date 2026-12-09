@@ -1,8 +1,10 @@
 [Desktop Entry]
 Type=Application
 Name=PK Terminal
+GenericName=Terminal Emulator
 Comment=Open a PK-OS terminal session
-Exec=pk-terminal
+Exec=/usr/bin/pk-terminal
+TryExec=/usr/bin/pk-terminal
 Icon=utilities-terminal
 Terminal=false
 Categories=System;TerminalEmulator;

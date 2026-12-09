@@ -1,10 +1,13 @@
 [Desktop Entry]
 Type=Application
 Name=PK System Monitor
+GenericName=System Monitor
 Comment=Inspect system resources and processes
-Exec=pk-system-monitor
+Exec=/usr/bin/pk-system-monitor
+TryExec=/usr/bin/pk-system-monitor
 Icon=utilities-system-monitor
 Terminal=false
 Categories=System;Monitor;
+Keywords=processes;cpu;memory;system;performance;
 StartupNotify=true
 StartupWMClass=org.pkos.SystemMonitor
