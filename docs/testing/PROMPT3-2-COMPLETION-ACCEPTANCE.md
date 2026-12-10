@@ -39,6 +39,8 @@
 
 ## Publication and roadmap
 
+Prompt 3.4 follow-up (2026-12-10) remains PARTIAL; see `PROMPT3-4-COMPLETION-ACCEPTANCE.md`. It verified clean supervisor-managed shutdowns and safe Store install/remove simulations on the same final2 image; the Prompt 3.2 gaps listed below are not closed by those checks.
+
 Prompt 3.2 does not complete Prompt 3. The Files operation matrix, Settings backend matrix, Monitor source/action proof, Store simulations/error paths, final-image editor workflows, and resolution/window-count screenshots remain acceptance blockers. Prompt 2 remains independently PARTIAL for desktop/workspace/notification criteria.
 
 Implementation commit: `84ee11c004b3d842dcb3016e7b0cc121ccd02bf9` (`Improve native app workflows and document Prompt 3.2`). It was pushed to `origin/main`; `git ls-remote origin refs/heads/main` returned the same full hash at verification time. A follow-up documentation-only commit records the publication result and final whitespace cleanup. No history rewrite was used.

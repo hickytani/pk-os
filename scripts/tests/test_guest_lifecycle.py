@@ -1,0 +1,48 @@
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+from scripts.acceptance.guest_lifecycle import force_stop_owned_group, wait_for_guest
+
+
+class TestGuestLifecycle(unittest.TestCase):
+    def test_guest_readiness_requires_sway_dock_and_qmp(self):
+        with tempfile.TemporaryDirectory() as folder:
+            log = Path(folder) / "serial.log"
+            log.write_text(
+                "Found config * for output Virtual-1\n"
+                "pk-desktop-surf: mapped mode='dock' title='PK Dock'\n",
+                encoding="utf-8",
+            )
+            with patch("scripts.acceptance.guest_lifecycle.probe_qmp",
+                       return_value={"state": "QMP_READY"}) as probe:
+                result = wait_for_guest(log, Path(folder) / "qmp.sock", time.monotonic() + 1)
+        self.assertTrue(result["sway_ready"])
+        self.assertTrue(result["dock_ready"])
+        self.assertEqual(result["qmp"]["state"], "QMP_READY")
+        probe.assert_called_once()
+
+    def test_guest_readiness_times_out_without_session_markers(self):
+        with tempfile.TemporaryDirectory() as folder:
+            log = Path(folder) / "serial.log"
+            log.write_text("kernel booted\n", encoding="utf-8")
+            with patch("scripts.acceptance.guest_lifecycle.probe_qmp",
+                       return_value={"state": "QMP_READY"}):
+                with self.assertRaisesRegex(TimeoutError, "readiness deadline expired"):
+                    wait_for_guest(log, Path(folder) / "qmp.sock", time.monotonic() - 0.1)
+
+    def test_fallback_kills_only_isolated_runner_process_group(self):
+        runner = Mock()
+        runner.pid = 1234
+        runner.wait.return_value = -9
+        with patch("scripts.acceptance.guest_lifecycle.os.killpg") as killpg:
+            status = force_stop_owned_group(runner)
+        killpg.assert_called_once_with(1234, 9)
+        runner.wait.assert_called_once_with(timeout=3)
+        self.assertEqual(status, -9)
+
+
+if __name__ == "__main__":
+    unittest.main()
