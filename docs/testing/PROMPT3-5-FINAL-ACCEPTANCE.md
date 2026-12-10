@@ -48,4 +48,4 @@ Prompt 3.5 and the overall Prompt 3 remain **PARTIAL**. Completion still require
 
 ## Publication
 
-This report and related Prompt 3.1–3.4 records were updated after final9 verification. Commit and remote verification are recorded here after publication.
+The implementation, tests and acceptance records were committed as `e16e98e81b6fc1588a7d92962c44f7d62d9397c1` (`Complete Prompt 3.5 Files acceptance fixes`) and pushed to `origin/main`. `git ls-remote origin refs/heads/main` returned the same full hash. The initial remote lookup failed transiently after the push; the elevated retry verified the ref. The unrelated untracked `Microsoft/Windows/PowerShell/ModuleAnalysisCache` remains untouched and unstaged. Prompt 2 remains independently PARTIAL.
