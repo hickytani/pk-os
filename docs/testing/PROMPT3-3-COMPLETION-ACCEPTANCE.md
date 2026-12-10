@@ -1,4 +1,4 @@
-﻿# Prompt 3.3 — Native Application Functional Acceptance
+# Prompt 3.3 — Native Application Functional Acceptance
 
 **Decision: PARTIAL.** This continuation used the preserved Prompt 3.2 final2 image without source changes. It completed a meaningful subset of the PK Files workflows and editor integration at 1280×800. Settings, Monitor, Store, multi-resolution and application lifecycle acceptance remain incomplete. Prompt 2, Prompt 3.1 and Prompt 3.2 remain PARTIAL.
 
@@ -44,4 +44,4 @@ Prompt 3.3 is **PARTIAL**, not complete. Remaining acceptance includes Files per
 
 ## Publication
 
-Local and remote GitHub state must be checked again before committing because the initial `git ls-remote` attempt in this continuation failed to connect to `github.com:443`. Implementation source remains unchanged; this continuation adds acceptance evidence and reports only.
+Commit `d9f8eab837194831df2cbd0dfd0e49d0fc4fdfbb` (`Record Prompt 3.3 application acceptance`) was pushed to `origin/main`; `git ls-remote origin refs/heads/main` returned the same full hash. The earlier GitHub connection failure cleared on retry. This continuation changed reports only; the implementation source and verified image are unchanged. The pre-existing branch was clean before these edits. An untracked PowerShell module cache appeared at `Microsoft/Windows/PowerShell/ModuleAnalysisCache` during this session and was left untouched.
