@@ -49,3 +49,7 @@ Prompt 3.5 and the overall Prompt 3 remain **PARTIAL**. Completion still require
 ## Publication
 
 The implementation, tests and acceptance records were committed as `e16e98e81b6fc1588a7d92962c44f7d62d9397c1` (`Complete Prompt 3.5 Files acceptance fixes`) and pushed to `origin/main`. `git ls-remote origin refs/heads/main` returned the same full hash. The initial remote lookup failed transiently after the push; the elevated retry verified the ref. The unrelated untracked `Microsoft/Windows/PowerShell/ModuleAnalysisCache` remains untouched and unstaged. Prompt 2 remains independently PARTIAL.
+
+## Prompt 3.6 consolidated continuation — 2026-12-10
+
+Prompt 3 remains **PARTIAL**. The exact final2 image, 311-pass regression, new source changes and consolidated evidence matrix are recorded in [`PROMPT3-6-FINAL-ACCEPTANCE.md`](PROMPT3-6-FINAL-ACCEPTANCE.md). New final-image evidence covers all three resolutions and one-to-three-window arrangements, Files Grid/List and multi-selection, confirmed permanent deletion, Monitor process safety/source comparison, Store upgrade simulation and two-terminal behavior. Editor lifecycle, Files traversal/mount/unreadable-directory safety, complete Settings effects, and parts of Store/Monitor and all-app orphan auditing remain unverified. This addendum does not change final9's earlier hash or evidence. Prompt 2 remains independently PARTIAL.

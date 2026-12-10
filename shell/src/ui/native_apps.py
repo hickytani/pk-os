@@ -114,6 +114,8 @@ if GTK_AVAILABLE:
         box.pack_start(name, False, False, 0)
         if subtitle:
             detail = Gtk.Label(label=subtitle, xalign=0)
+            detail.set_line_wrap(True)
+            detail.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
             detail.get_style_context().add_class("pk-app-muted")
             box.pack_start(detail, False, False, 0)
         box.get_style_context().add_class("pk-app-header")
@@ -564,6 +566,7 @@ if GTK_AVAILABLE:
         def adapt_files(_widget, allocation) -> None:
             narrow = allocation.width < 690
             menu_only = allocation.width < 500
+            compact_table = allocation.width < 300
             if narrow:
                 side_scroll.hide()
                 compact_places.show()
@@ -576,9 +579,10 @@ if GTK_AVAILABLE:
             else:
                 compact_actions.hide()
                 action_scroll.show()
-            # Keep the primary name/type/size columns usable in a three-way
-            # tile; Modified is secondary and can be restored at wider widths.
+            # Keep table columns within a three-way tile; lower-priority
+            # metadata columns return as the pane grows.
             tree_columns[-1].set_visible(not menu_only)
+            tree_columns[2].set_visible(not compact_table)
         window.connect("size-allocate", adapt_files)
         navigate(service.home, history=False)
         sidebar.show_all()
@@ -737,8 +741,11 @@ if GTK_AVAILABLE:
             section("Appearance", "The PK theme preference is saved for the next session as well.")
             prefs = load_preferences()
             current = prefs.get("theme", "dark")
-            row = Gtk.Box(spacing=8)
-            row.pack_start(Gtk.Label(label=f"Current theme: {current.title()}"), False, False, 0)
+            compact = window.get_allocated_width() < 360
+            row = Gtk.Box(orientation=Gtk.Orientation.VERTICAL if compact else Gtk.Orientation.HORIZONTAL, spacing=8)
+            theme_label = Gtk.Label(label=f"Current theme: {current.title()}", xalign=0)
+            theme_label.set_line_wrap(True)
+            row.pack_start(theme_label, False, False, 0)
             for theme in ("dark", "light"):
                 def apply(_b, choice=theme):
                     state = load_preferences()
@@ -911,6 +918,7 @@ if GTK_AVAILABLE:
                             if not picker_sync["active"] and widget.get_active_text() in pages else None)
         def adapt_settings(_widget, allocation) -> None:
             compact = allocation.width < 760
+            nav_row.set_orientation(Gtk.Orientation.VERTICAL if compact else Gtk.Orientation.HORIZONTAL)
             if compact:
                 sidebar_scroller.hide()
                 page_picker.show()
@@ -1121,10 +1129,12 @@ if GTK_AVAILABLE:
         footer.set_max_children_per_line(2)
         footer.set_row_spacing(4)
         footer.set_column_spacing(6)
-        preview_install = _button("Preview install", lambda _b: preview(True))
-        preview_remove = _button("Preview remove", lambda _b: preview(False))
+        preview_install = _button("Preview install", lambda _b: preview("install"))
+        preview_remove = _button("Preview remove", lambda _b: preview("remove"))
+        preview_upgrade = _button("Preview upgrade", lambda _b: preview("upgrade"))
         footer.add(preview_install)
         footer.add(preview_remove)
+        footer.add(preview_upgrade)
         details_button = _button("Package details", lambda _b: show_details())
         footer.add(details_button)
         root.pack_start(footer, False, False, 0)
@@ -1144,19 +1154,22 @@ if GTK_AVAILABLE:
             except ServiceError as exc:
                 notice.set_text(str(exc))
 
-        def preview(install: bool) -> None:
+        def preview(action: str) -> None:
             selection = tree.get_selection()
             selected_model, row = selection.get_selected()
             if row is None:
                 raise ServiceError("Select a package first")
             name = selected_model.get_value(row, 0)
-            details = service.preview(name, install=install)
+            details = service.preview(name, action=action)
             dialog = Gtk.Dialog(title="APT transaction preview", transient_for=window, flags=Gtk.DialogFlags.MODAL)
             dialog.add_button("Close", Gtk.ResponseType.CLOSE)
             dialog.set_default_size(560, 420)
             dialog.set_size_request(360, 280)
             box = dialog.get_content_area()
-            box.pack_start(Gtk.Label(label=f"Read-only preview: apt-get -s {'install' if install else 'remove'} {name}", xalign=0), False, False, 8)
+            commands = {"install": f"apt-get -s install -- {name}",
+                        "remove": f"apt-get -s remove -- {name}",
+                        "upgrade": f"apt-get -s install --only-upgrade -- {name}"}
+            box.pack_start(Gtk.Label(label=f"Read-only preview: {commands[action]}", xalign=0), False, False, 8)
             view = Gtk.TextView()
             view.set_editable(False)
             view.set_monospace(True)

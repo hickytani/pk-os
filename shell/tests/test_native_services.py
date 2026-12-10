@@ -58,6 +58,34 @@ class TestFilesService(unittest.TestCase):
             self.service.copy(source, dest)
         self.assertEqual((dest / source.name).read_text(encoding="utf-8"), "destination")
 
+    def test_rename_and_move_collisions_preserve_both_files(self):
+        source = self.service.create_file(self.home, "source.txt")
+        source.write_text("source", encoding="utf-8")
+        destination = self.service.create_file(self.home, "destination.txt")
+        destination.write_text("destination", encoding="utf-8")
+        with self.assertRaisesRegex(ServiceError, "nothing was overwritten"):
+            self.service.rename(source, destination.name)
+        other_folder = self.service.create_folder(self.home, "other")
+        other_target = self.service.create_file(other_folder, source.name)
+        other_target.write_text("other", encoding="utf-8")
+        with self.assertRaisesRegex(ServiceError, "nothing was overwritten"):
+            self.service.move(source, other_folder)
+        self.assertEqual(source.read_text(encoding="utf-8"), "source")
+        self.assertEqual(destination.read_text(encoding="utf-8"), "destination")
+        self.assertEqual(other_target.read_text(encoding="utf-8"), "other")
+
+    def test_copy_of_symlink_preserves_link_and_never_follows_target(self):
+        target = self.service.create_file(self.home, "target.txt")
+        target.write_text("target", encoding="utf-8")
+        link = self.home / "link.txt"
+        link.symlink_to(target)
+        destination = self.root / "copy"
+        destination.mkdir()
+        copied = self.service.copy(link, destination)
+        self.assertTrue(copied.is_symlink())
+        self.assertEqual(copied.resolve(), target)
+        self.assertEqual(target.read_text(encoding="utf-8"), "target")
+
     def test_names_reject_traversal_and_duplicate_creation(self):
         for bad in ("../escape", "/tmp/escape", "", ".", ".."):
             with self.subTest(name=bad), self.assertRaises(ServiceError):
@@ -111,13 +139,29 @@ class TestSystemService(unittest.TestCase):
     @unittest.skipUnless(sys.platform.startswith("linux"), "Linux procfs and signals required")
     def test_user_process_receives_only_graceful_sigterm(self):
         process = subprocess.Popen(["sleep", "30"])
+        unrelated = subprocess.Popen(["sleep", "30"])
         try:
             SystemService().terminate_user_process(process.pid)
             self.assertEqual(process.wait(timeout=3), -15)
+            self.assertIsNone(unrelated.poll(), "unrelated process must remain alive")
         finally:
             if process.poll() is None:
                 process.kill()
                 process.wait(timeout=3)
+            unrelated.terminate()
+            unrelated.wait(timeout=3)
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux procfs and signals required")
+    def test_process_owned_by_another_uid_is_not_signalled(self):
+        process = subprocess.Popen(["sleep", "30"])
+        try:
+            with patch("shell.src.ui.native_services.os.getuid", return_value=os.getuid() + 1):
+                with self.assertRaisesRegex(ServiceError, "current user"):
+                    SystemService().terminate_user_process(process.pid)
+            self.assertIsNone(process.poll())
+        finally:
+            process.terminate()
+            process.wait(timeout=3)
 
     def test_network_counters_parse_interface_byte_totals(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -157,6 +201,23 @@ class TestTypedSettingsAndPackages(unittest.TestCase):
             result = PackageService().preview("demo", install=True)
         self.assertIn("Inst demo", result)
         self.assertEqual(command.call_args.args[0], ["apt-get", "-s", "install", "--", "demo"])
+
+    def test_package_upgrade_preview_uses_only_upgrade_simulation(self):
+        from subprocess import CompletedProcess
+        with patch("shell.src.ui.native_services.shutil.which", return_value="/usr/bin/apt-get"), \
+             patch("shell.src.ui.native_services._command", return_value=CompletedProcess([], 0, "Inst demo [1.0] (2.0 repo)\n", "")) as command:
+            result = PackageService().preview("demo", action="upgrade")
+        self.assertIn("Inst demo", result)
+        self.assertEqual(command.call_args.args[0],
+                         ["apt-get", "-s", "install", "--only-upgrade", "--", "demo"])
+
+    def test_failed_package_preview_raises_instead_of_reporting_success(self):
+        from subprocess import CompletedProcess
+        with patch("shell.src.ui.native_services.shutil.which", return_value="/usr/bin/apt-get"), \
+             patch("shell.src.ui.native_services._command",
+                   return_value=CompletedProcess([], 100, "", "E: Unable to locate package absent")):
+            with self.assertRaisesRegex(ServiceError, "Unable to locate package"):
+                PackageService().preview("absent", action="upgrade")
 
     def test_available_package_search_explains_missing_indexes(self):
         with patch.object(PackageService, "repository_indexes_available", return_value=False):

@@ -145,6 +145,16 @@ class TestQmpCoordinates(unittest.TestCase):
         self.assertTrue(captured[1][0]["data"]["down"])
         self.assertFalse(captured[2][0]["data"]["down"])
 
+    def test_click_with_modifiers_holds_and_releases_ctrl_around_click(self):
+        client = QmpInput.__new__(QmpInput)
+        events = []
+        client.send = lambda *items: events.append(items)
+        client.click = lambda x, y, width, height: events.append(("click", x, y, width, height))
+        client.click_with_modifiers(10, 20, 1280, 800, ["ctrl"])
+        self.assertEqual(events[0][0]["data"], {"down": True, "key": {"type": "qcode", "data": "ctrl"}})
+        self.assertEqual(events[1], ("click", 10, 20, 1280, 800))
+        self.assertEqual(events[2][0]["data"], {"down": False, "key": {"type": "qcode", "data": "ctrl"}})
+
     def test_qmp_text_maps_ascii_to_acknowledged_qcode_chords(self):
         client = QmpInput.__new__(QmpInput)
         chords = []

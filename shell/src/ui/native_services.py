@@ -515,8 +515,16 @@ class SystemService:
     def terminate_user_process(self, pid: int) -> None:
         if pid <= 1 or pid == os.getpid():
             raise ServiceError("This critical process cannot be terminated from System Monitor")
+        pidfd_open = getattr(os, "pidfd_open", None)
+        pidfd_send_signal = getattr(signal, "pidfd_send_signal", None)
+        if pidfd_open is None or pidfd_send_signal is None:
+            raise ServiceError("Safe process termination is unavailable on this system")
         proc = self.proc / str(pid)
+        pidfd = None
         try:
+            # Pin the process identity before reading procfs so a PID reused
+            # between validation and SIGTERM can never target a new process.
+            pidfd = pidfd_open(pid, 0)
             uid_line = next(line for line in (proc / "status").read_text().splitlines() if line.startswith("Uid:"))
             uid = int(uid_line.split()[1])
             if uid != os.getuid():
@@ -527,11 +535,16 @@ class SystemService:
                          "dbus-daemon", "pipewire", "wireplumber", "mako"}
             if comm in protected or pid == os.getppid():
                 raise ServiceError("This session or system process is protected")
-            os.kill(pid, signal.SIGTERM)
+            pidfd_send_signal(pidfd, signal.SIGTERM)
         except ServiceError:
             raise
+        except ProcessLookupError as exc:
+            raise ServiceError("The selected process has already exited") from exc
         except (OSError, StopIteration, ValueError) as exc:
             raise ServiceError(f"Could not request process exit: {exc}") from exc
+        finally:
+            if pidfd is not None:
+                os.close(pidfd)
 
 
 class SettingsService:
@@ -813,12 +826,20 @@ class PackageService:
             rows.append(PackageInfo(name, candidate, installed, desc, "configured APT repositories"))
         return rows
 
-    def preview(self, name: str, *, install: bool) -> str:
+    def preview(self, name: str, *, install: bool | None = None,
+                action: str | None = None) -> str:
         self._validate_name(name)
         if not shutil.which("apt-get"):
             raise ServiceError("APT is unavailable")
-        action = "install" if install else "remove"
-        result = _command(["apt-get", "-s", action, "--", name], timeout=20)
+        if action is None:
+            if install is None:
+                raise ServiceError("Choose an install, remove, or upgrade preview")
+            action = "install" if install else "remove"
+        if action not in ("install", "remove", "upgrade"):
+            raise ServiceError("Unsupported package preview action")
+        argv = (["apt-get", "-s", "install", "--only-upgrade", "--", name]
+                if action == "upgrade" else ["apt-get", "-s", action, "--", name])
+        result = _command(argv, timeout=20)
         if result.returncode:
             raise ServiceError(result.stderr.strip() or "APT could not produce a transaction preview")
         return result.stdout.strip() or "APT returned an empty transaction preview"

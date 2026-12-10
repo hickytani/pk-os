@@ -242,6 +242,20 @@ class QmpInput:
         # Let the toolkit process focus/activation before the next QMP key.
         time.sleep(QMP_CLICK_SETTLE_SECONDS)
 
+    def click_with_modifiers(self, x: int, y: int, width: int, height: int,
+                             modifiers: list[str]) -> None:
+        """Click while holding keyboard modifiers, for GTK multi-selection tests."""
+        qcodes = [self._qcode(key) for key in modifiers]
+        self.send(*({"type": "key", "data": {"down": True,
+                                               "key": {"type": "qcode", "data": code}}}
+                    for code in qcodes))
+        try:
+            self.click(x, y, width, height)
+        finally:
+            self.send(*({"type": "key", "data": {"down": False,
+                                                   "key": {"type": "qcode", "data": code}}}
+                        for code in reversed(qcodes)))
+
     def move(self, x: int, y: int, width: int, height: int) -> None:
         """Move the QEMU absolute tablet without synthesizing a button click."""
         self.send(
@@ -404,6 +418,14 @@ def run_steps(args: argparse.Namespace) -> dict[str, Any]:
                     qmp.click(int(value[0]), int(value[1]), rfb.width, rfb.height)
                 else:
                     rfb.click(int(value[0]), int(value[1]))
+            elif action == "click_with_modifiers":
+                if not qmp or not isinstance(value, dict):
+                    raise ValueError(f"step {index}: click_with_modifiers requires QMP and an object")
+                x, y, modifiers = value.get("x"), value.get("y"), value.get("modifiers")
+                if not isinstance(x, int) or not isinstance(y, int) or not isinstance(modifiers, list):
+                    raise ValueError(f"step {index}: click_with_modifiers needs integer x/y and modifier list")
+                qmp.click_with_modifiers(x, y, rfb.width, rfb.height,
+                                         [str(key) for key in modifiers])
             elif action == "click_rfb":
                 if not qmp:
                     raise ValueError(f"step {index}: click_rfb requires --qmp-socket")

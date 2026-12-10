@@ -82,6 +82,7 @@ class TestNativeApplicationEntries(unittest.TestCase):
         self.assertIn('address.set_width_chars(12)', source)
         self.assertIn('tree.set_size_request(372, -1)', source)
         self.assertIn('tree_columns[-1].set_visible(not menu_only)', source)
+        self.assertIn('tree_columns[2].set_visible(not compact_table)', source)
         self.assertIn('Gdk.ModifierType.MOD1_MASK', source)
         self.assertNotIn('Gdk.ModifierType.ALT_MASK', source)
         self.assertIn('refresh.add(Gtk.Image.new_from_icon_name("view-refresh", Gtk.IconSize.BUTTON))', source)
@@ -91,6 +92,9 @@ class TestNativeApplicationEntries(unittest.TestCase):
         self.assertIn('compact = allocation.width < 760', source)
         self.assertIn("compact_places.set_active(0)", source)
         self.assertIn('page_picker.connect("changed"', source)
+        self.assertIn('nav_row.set_orientation(Gtk.Orientation.VERTICAL if compact else Gtk.Orientation.HORIZONTAL)', source)
+        self.assertIn('window.get_allocated_width() < 360', source)
+        self.assertIn('detail.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)', source)
         self.assertIn('value.set_text(services.set_volume(widget.get_value() / 100))', source)
         self.assertNotIn('lambda widget: (set_volume(widget), show_page("Sound"))', source)
         self.assertIn("sidebar_scroller = Gtk.ScrolledWindow()", source)
@@ -102,6 +106,14 @@ class TestNativeApplicationEntries(unittest.TestCase):
     def test_settings_window_uses_compositor_work_area_at_all_resolutions(self):
         config = (ROOT / "shell" / "src" / "compositor" / "sway" / "config").read_text(encoding="utf-8")
         self.assertNotIn('for_window [title="PK Settings"]', config)
+
+    def test_store_offers_only_simulated_package_transactions(self):
+        source = (ROOT / "shell" / "src" / "ui" / "native_apps.py").read_text(encoding="utf-8")
+        service = (ROOT / "shell" / "src" / "ui" / "native_services.py").read_text(encoding="utf-8")
+        self.assertIn('_button("Preview upgrade", lambda _b: preview("upgrade"))', source)
+        self.assertIn('"upgrade": f"apt-get -s install --only-upgrade -- {name}"', source)
+        self.assertIn('"apt-get", "-s", "install", "--only-upgrade", "--", name', service)
+        self.assertIn('if result.returncode:', service)
 
 
 if __name__ == "__main__":
