@@ -102,3 +102,9 @@ Prompt 2's own desktop, workspace and notification acceptance remains PARTIAL.
 ## Prompt 3.2 continuation — 2026-12-09
 
 **Status remains PARTIAL.** Prompt 3.2 made additional app/service changes and tested a final2 image, but did not finish the requested end-to-end acceptance. See `docs/testing/PROMPT3-2-COMPLETION-ACCEPTANCE.md` for image hash, test totals, evidence locations and per-app blockers. Final2 hash: `f4680edc2faef6b2cc088494860e9e1bc2945e1561f5ac445cb606fd2aff75a5`; regression: 300 passed, 1 skipped. Candidate final1 evidence is clearly separated because it predates the last compact layout fixes.
+
+## Prompt 3.3 continuation — 2026-12-10
+
+**Status remains PARTIAL.** On the unchanged Prompt 3.2 final2 image (`f4680edcfae6b2cc088494860e9e1bc2945e1561f5ac445cb606fd2aff75a5`), guest RFB/QMP testing verified Files create/rename/copy/duplicate/cut-move/trash/restore/no-overwrite, hidden-file toggle/search, Properties and permission-denied feedback; Terminal independently read back test paths. Wofi launched Nano-backed PK Text Editor, which saved a new file and opened/edited a Files-selected file; Terminal read back their exact content. Evidence is under `build/output/verification-20261209-prompt33/final1/guest/` with Trash confirmation captures under `build/output/verification-20261209-prompt33/prompt33/final1/guest/`.
+
+Settings theme selection was observed but persistent-file readback/reopen was incomplete. Monitor, Store, full Settings backend matrix, alternate-resolution/window-management cases and clean shutdown on this run remain outstanding. Full regression: 300 passed, 1 skipped (host Sway parser unavailable). See `PROMPT3-3-COMPLETION-ACCEPTANCE.md` for the per-application evidence matrix and limitations.
