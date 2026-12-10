@@ -51,3 +51,7 @@ To complete Prompt 3.4, run exact-image guest acceptance for Monitor source comp
 ## Publication
 
 Lifecycle tooling and the initial acceptance record were committed as `4474f2eb1a2b1d335dd4dd128f55fbfa1167dd40` (`Add bounded QEMU acceptance lifecycle`). The commit was pushed to `origin/main`; `git ls-remote origin refs/heads/main` returned the same hash. This publication note is a documentation-only follow-up; the final remote hash is reported after its push verification.
+
+## Prompt 3.5 continuation — 2026-12-10
+
+Prompt 3 remains **PARTIAL**. The final9 image (`2cc09cdb7faec71990f41b3208761f004351dc0ef1af07fa2944eaabbfe9562c`) received a bounded guest run with clean ACPI shutdown and a reviewed 1024×768 Files/Settings/Terminal layout. Regression is 304 passed, 1 skipped (Sway parser unavailable on the host). Monitor process actions, Store error/upgrade cases, remaining Files/Editor workflows, application lifecycle and the complete three-resolution matrix remain incomplete. See `PROMPT3-5-FINAL-ACCEPTANCE.md`; Prompt 2 stays independently PARTIAL.

@@ -206,20 +206,33 @@ if GTK_AVAILABLE:
         compact_places.set_margin_end(8)
         root.pack_start(compact_places, False, False, 0)
         compact_place_paths: list[Path] = []
-        toolbar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        # Keep navigation controls reachable in three-window tiling. A single
+        # horizontal row clips the path and Refresh button below 500 px.
+        toolbar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         toolbar.set_border_width(10)
+        navigation_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        location_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         current = {"path": service.home, "back": [], "forward": [], "sort": "name", "reverse": False,
                    "hidden": False, "query": "", "clipboard": [], "cut": False, "grid": False, "trash": False}
         address = Gtk.Entry()
         address.set_placeholder_text("Enter a folder path")
+        address.set_width_chars(12)
         back = _button("←", lambda _b: navigate_history(-1), tooltip="Back")
         forward = _button("→", lambda _b: navigate_history(1), tooltip="Forward")
         up = _button("↑", lambda _b: navigate(current["path"].parent), tooltip="Up one folder")
-        refresh = _button("Refresh", lambda _b: refresh_view())
+        refresh = Gtk.Button()
+        refresh.add(Gtk.Image.new_from_icon_name("view-refresh", Gtk.IconSize.BUTTON))
+        refresh.set_tooltip_text("Refresh current folder")
+        refresh.get_accessible().set_name("Refresh current folder")
+        refresh.set_relief(Gtk.ReliefStyle.NONE)
+        refresh.set_size_request(28, -1)
+        refresh.connect("clicked", lambda _b: refresh_view())
         for item in (back, forward, up):
-            toolbar.pack_start(item, False, False, 0)
-        toolbar.pack_start(address, True, True, 0)
-        toolbar.pack_start(refresh, False, False, 0)
+            navigation_row.pack_start(item, False, False, 0)
+        navigation_row.pack_start(refresh, False, False, 0)
+        location_row.pack_start(address, True, True, 0)
+        toolbar.pack_start(navigation_row, False, False, 0)
+        toolbar.pack_start(location_row, False, False, 0)
         root.pack_start(toolbar, False, False, 0)
         breadcrumb = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=3)
         breadcrumb.set_margin_start(12)
@@ -230,7 +243,7 @@ if GTK_AVAILABLE:
         breadcrumb_scroll.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.NEVER)
         breadcrumb_scroll.add(breadcrumb)
         root.pack_start(breadcrumb_scroll, False, False, 0)
-        searchbar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        searchbar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         searchbar.set_border_width(8)
         search = Gtk.SearchEntry()
         search.set_placeholder_text("Search this folder")
@@ -269,6 +282,7 @@ if GTK_AVAILABLE:
         model = Gtk.ListStore(str, str, str, str, str, int)
         tree = Gtk.TreeView(model=model)
         tree.get_selection().set_mode(Gtk.SelectionMode.MULTIPLE)
+        tree_columns = []
         for title, column, numeric in (("Name", 0, 0), ("Type", 1, 1), ("Size", 2, 5), ("Modified", 3, 3)):
             renderer = Gtk.CellRendererText()
             renderer.set_property("ellipsize", Pango.EllipsizeMode.END)
@@ -279,20 +293,27 @@ if GTK_AVAILABLE:
             view_col.set_min_width(minimums[column])
             view_col.set_expand(column == 0)
             tree.append_column(view_col)
+            tree_columns.append(view_col)
+        # Preserve the combined minimum column width inside the scroller so a
+        # narrow tiled window gets a real horizontal adjustment and scrollbar.
+        tree.set_size_request(372, -1)
         tree.set_tooltip_column(4)
         icon_view = Gtk.IconView(model=model)
         icon_view.set_text_column(0)
         icon_view.set_item_width(130)
         icon_view.set_selection_mode(Gtk.SelectionMode.MULTIPLE)
         stack = Gtk.Stack()
-        stack.add_named(tree, "list")
-        stack.add_named(icon_view, "grid")
-        listing = Gtk.ScrolledWindow()
-        listing.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
-        listing.add(stack)
+        tree_scroll = Gtk.ScrolledWindow()
+        tree_scroll.set_policy(Gtk.PolicyType.ALWAYS, Gtk.PolicyType.AUTOMATIC)
+        tree_scroll.add(tree)
+        grid_scroll = Gtk.ScrolledWindow()
+        grid_scroll.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
+        grid_scroll.add(icon_view)
+        stack.add_named(tree_scroll, "list")
+        stack.add_named(grid_scroll, "grid")
         content = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
         content.pack1(side_scroll, False, False)
-        content.pack2(listing, True, False)
+        content.pack2(stack, True, False)
         root.pack_start(content, True, True, 0)
         status = Gtk.Label(xalign=0)
         status.set_margin_top(8)
@@ -555,6 +576,9 @@ if GTK_AVAILABLE:
             else:
                 compact_actions.hide()
                 action_scroll.show()
+            # Keep the primary name/type/size columns usable in a three-way
+            # tile; Modified is secondary and can be restored at wider widths.
+            tree_columns[-1].set_visible(not menu_only)
         window.connect("size-allocate", adapt_files)
         navigate(service.home, history=False)
         sidebar.show_all()
@@ -599,7 +623,7 @@ if GTK_AVAILABLE:
         if event.keyval == Gdk.KEY_BackSpace:
             up()
             return True
-        if state & Gdk.ModifierType.ALT_MASK and event.keyval in (Gdk.KEY_Left, Gdk.KEY_Right):
+        if state & Gdk.ModifierType.MOD1_MASK and event.keyval in (Gdk.KEY_Left, Gdk.KEY_Right):
             history(-1 if event.keyval == Gdk.KEY_Left else 1)
             return True
         return False

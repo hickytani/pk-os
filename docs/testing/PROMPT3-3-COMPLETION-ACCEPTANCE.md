@@ -47,3 +47,7 @@ Prompt 3.3 is **PARTIAL**, not complete. Remaining acceptance includes Files per
 Prompt 3.4 continuation: see `PROMPT3-4-COMPLETION-ACCEPTANCE.md`. It adds bounded QEMU session ownership and clean-shutdown evidence, plus Monitor overview and Store transaction-preview guest checks on the same image. Prompt 3.3 remains PARTIAL; the remaining acceptance matrix below was not completed.
 
 Commit `d9f8eab837194831df2cbd0dfd0e49d0fc4fdfbb` (`Record Prompt 3.3 application acceptance`) was pushed to `origin/main`; `git ls-remote origin refs/heads/main` returned the same full hash. The earlier GitHub connection failure cleared on retry. This continuation changed reports only; the implementation source and verified image are unchanged. The pre-existing branch was clean before these edits. An untracked PowerShell module cache appeared at `Microsoft/Windows/PowerShell/ModuleAnalysisCache` during this session and was left untouched.
+
+## Prompt 3.5 continuation — 2026-12-10
+
+The overall application suite remains **PARTIAL**. Final9 verifies the narrow Files controls/table and Alt navigation handler on a fresh 1024×768 three-window guest, with 304 passed and 1 skipped. It does not close the Files security cases or the other app and responsive blockers in this report. See `PROMPT3-5-FINAL-ACCEPTANCE.md` for the exact-image evidence and current status; Prompt 2 remains independently PARTIAL.

@@ -24,23 +24,39 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from scripts.acceptance.qemu_control import probe_qmp
 
 
-def wait_for_guest(log_path: Path, qmp_path: Path, deadline: float) -> dict[str, Any]:
-    """Wait for both a live QMP endpoint and guest Sway/dock readiness."""
+def wait_for_guest(log_path: Path, qmp_path: Path, deadline: float,
+                   runner_log_path: Path | None = None) -> dict[str, Any]:
+    """Wait for QMP readiness evidence and guest Sway/dock markers.
+
+    Prefer a live QMP probe. The runner itself also performs a bounded QMP/HMP
+    readiness probe before it launches QEMU's serial/graphical session; accept
+    that explicit handshake if a later probe transiently cannot connect.
+    """
     last_qmp_error = "QMP socket is not ready"
+    sway_ready = dock_ready = runner_qmp_ready = False
     while time.monotonic() < deadline:
+        qmp: dict[str, Any] | None = None
         try:
             qmp = probe_qmp(qmp_path, timeout=0.5)
         except (OSError, RuntimeError) as exc:
             last_qmp_error = str(exc)
-            time.sleep(0.2)
-            continue
         log = log_path.read_text(encoding="utf-8", errors="replace") if log_path.exists() else ""
         sway_ready = "Found config * for output Virtual-1" in log
         dock_ready = "mapped mode='dock'" in log
-        if sway_ready and dock_ready:
-            return {"qmp": qmp, "sway_ready": sway_ready, "dock_ready": dock_ready}
+        runner_log = (runner_log_path.read_text(encoding="utf-8", errors="replace")
+                      if runner_log_path and runner_log_path.exists() else "")
+        runner_qmp_ready = "QMP/HMP control plane ready." in runner_log
+        if sway_ready and dock_ready and qmp is not None:
+            return {"qmp": qmp, "sway_ready": sway_ready, "dock_ready": dock_ready,
+                    "qmp_evidence": "live probe"}
+        if sway_ready and dock_ready and runner_qmp_ready:
+            return {"qmp": {"state": "QMP_READY", "source": "runner startup handshake"},
+                    "sway_ready": sway_ready, "dock_ready": dock_ready,
+                    "qmp_evidence": "runner startup handshake; live probe failed: " + last_qmp_error}
         time.sleep(0.2)
-    raise TimeoutError(f"guest readiness deadline expired; {last_qmp_error}")
+    raise TimeoutError(
+        f"guest readiness deadline expired; sway={sway_ready}, dock={dock_ready}; {last_qmp_error}"
+    )
 
 
 def qmp_command(path: Path, command: str, timeout: float = 4.0) -> None:
@@ -128,7 +144,7 @@ def run(args: argparse.Namespace) -> int:
                                       stderr=subprocess.STDOUT, text=True, start_new_session=True)
             result["runner_pid"] = runner.pid
             result["guest_ready"] = wait_for_guest(
-                boot_log, qmp_path, time.monotonic() + args.readiness_timeout
+                boot_log, qmp_path, time.monotonic() + args.readiness_timeout, runner_log
             )
             if args.actions:
                 action_command = [
