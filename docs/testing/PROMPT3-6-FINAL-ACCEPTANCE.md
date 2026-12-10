@@ -57,4 +57,4 @@ Prompt 2 remains independently **PARTIAL** for its dock pin persistence, workspa
 
 ## Publication
 
-The implementation, tests, and acceptance documentation are committed and pushed in the commit recorded below after verifying the remote branch. The pre-existing PowerShell module cache is excluded.
+The implementation, tests and acceptance documentation were committed as `1dcb0afa0207df0e017ec351fa99a8a85363c342` (`Complete Prompt 3.6 native app acceptance`) and pushed to `origin/main`. `git ls-remote origin refs/heads/main` returned the same full hash after push. The pre-existing PowerShell module cache is excluded. Prompt 2 remains independently PARTIAL.
