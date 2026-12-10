@@ -50,4 +50,4 @@ To complete Prompt 3.4, run exact-image guest acceptance for Monitor source comp
 
 ## Publication
 
-This record and host lifecycle tooling are intended Prompt 3.4 changes. The completion commit and verified remote hash are recorded here after publication.
+Lifecycle tooling and the initial acceptance record were committed as `4474f2eb1a2b1d335dd4dd128f55fbfa1167dd40` (`Add bounded QEMU acceptance lifecycle`). The commit was pushed to `origin/main`; `git ls-remote origin refs/heads/main` returned the same hash. This publication note is a documentation-only follow-up; the final remote hash is reported after its push verification.
