@@ -21,6 +21,7 @@ invokes this launcher; the env var is set by CompositorManager.start().
 from __future__ import annotations
 
 import logging
+import atexit
 import os
 import signal
 import sys
@@ -41,6 +42,7 @@ logger = logging.getLogger("pk.shell.launcher")
 # ---------------------------------------------------------------------------
 from shell.src.session.lifecycle import ShellConfig, ShellLayer, ShellSession, SessionState  # noqa: E402
 from shell.src.ui.layout import LayoutEngine, FormFactor  # noqa: E402
+from shell.src.services.session import ensure_broker, stop_broker  # noqa: E402
 
 
 # ---------------------------------------------------------------------------
@@ -106,6 +108,13 @@ def run_shell() -> int:
     except EnvironmentError as exc:
         logger.error("%s", exc)
         return 1
+
+    # The broker is an optional session child. Failure is logged but does not
+    # prevent the compositor or shell from reaching the desktop.
+    broker_process = ensure_broker()
+    atexit.register(stop_broker, broker_process)
+    if broker_process is None:
+        logger.warning("PK service broker unavailable; native apps will report backend status")
 
     # 2. Determine form factor from display dimensions (env hint or default)
     width_hint = int(os.environ.get("PK_DISPLAY_WIDTH", "1920"))
@@ -191,6 +200,7 @@ def run_shell() -> int:
         pass
     if session.state != SessionState.TERMINATED:
         session.transition_to(SessionState.TERMINATED)
+    stop_broker(broker_process)
 
     logger.info("Shell session exited cleanly")
     return 0

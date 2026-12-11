@@ -71,3 +71,13 @@ libnotify4
 pipewire
 pipewire-pulse
 wireplumber
+
+# Real OS service providers and inventory tools. Authorization remains with
+# NetworkManager/logind/udisks PolicyKit actions; PK apps do not receive root.
+network-manager
+wpasupplicant
+wireless-regdb
+udisks2
+polkitd
+pciutils
+usbutils

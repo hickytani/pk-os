@@ -15,6 +15,7 @@ from typing import Any
 
 from shell.src.ui.dock_model import default_state_path, dock_entries, load_pins, read_desktop_entries, save_pins
 from shell.src.ui.gui import PKIntelligenceClient, query_with_user_approval
+from shell.src.services.client import PKServiceClient
 
 try:
     import gi
@@ -166,12 +167,13 @@ def write_wofi_theme(theme: str) -> None:
 
 
 def network_status() -> tuple[str, bool]:
-    nmcli = shutil.which("nmcli")
-    if not nmcli:
-        return "Network service unavailable", False
-    result = _run([nmcli, "-t", "-f", "CONNECTIVITY", "general"])
-    wifi = _run([nmcli, "radio", "wifi"])
-    return (f"Wi-Fi · {wifi.stdout.strip() or 'unknown'} · {result.stdout.strip() or 'unknown'}", result.returncode == 0)
+    state = PKServiceClient().network_state()
+    if not state.get("available"):
+        return str(state.get("message") or "Network service unavailable"), False
+    if not state.get("wifi_available"):
+        return "Wi-Fi unavailable (no wireless adapter)", False
+    enabled = "enabled" if state.get("wifi_enabled") else "disabled"
+    return f"Wi-Fi · {enabled}", True
 
 
 def audio_status() -> tuple[str, bool, bool]:
@@ -327,10 +329,16 @@ if GTK_AVAILABLE:
         dialog.set_default_response(Gtk.ResponseType.CANCEL)
         response = dialog.run()
         dialog.destroy()
-        command = {Gtk.ResponseType.APPLY: ["sudo", "/usr/bin/systemctl", "reboot"],
-                   Gtk.ResponseType.ACCEPT: ["sudo", "/usr/bin/systemctl", "poweroff"]}.get(response)
-        if command:
-            subprocess.Popen(command, start_new_session=True)
+        action = {Gtk.ResponseType.APPLY: "reboot", Gtk.ResponseType.ACCEPT: "poweroff"}.get(response)
+        if action:
+            try:
+                PKServiceClient().power_action(action)
+            except Exception as exc:
+                error = Gtk.MessageDialog(transient_for=parent, modal=True, message_type=Gtk.MessageType.ERROR,
+                                          buttons=Gtk.ButtonsType.CLOSE, text="PK OS service")
+                error.format_secondary_text(f"Could not request {action}: {exc}")
+                error.run()
+                error.destroy()
 
 
     def _launch_desktop(app: Any) -> bool:
@@ -536,14 +544,26 @@ if GTK_AVAILABLE:
         title = Gtk.Label(label="Quick settings", xalign=0)
         title.get_style_context().add_class("pk-title")
         body.pack_start(title, False, False, 4)
+        services = PKServiceClient()
         net_text, net_available = network_status()
         def toggle_wifi(button: Gtk.Button) -> None:
-            _run(["nmcli", "radio", "wifi", "toggle"])
-            button.set_label(network_status()[0])
+            try:
+                state = services.network_state()
+                if not state.get("wifi_available"):
+                    button.set_label("Wi-Fi unavailable (no wireless adapter)")
+                    button.set_sensitive(False)
+                    return
+                services.set_wifi(not bool(state.get("wifi_enabled")))
+                button.set_label(network_status()[0])
+            except ServiceError as exc:
+                button.set_label(f"Wi-Fi unavailable: {exc}")
         net = _button(net_text, toggle_wifi, "Network status and Wi-Fi use NetworkManager")
         net.set_sensitive(net_available)
         body.pack_start(net, False, False, 0)
-        volume_text, output_available, mic_available = audio_status()
+        sound_state = services.audio_state()
+        volume_text = str(sound_state.get("volume") or sound_state.get("message") or "Audio output unavailable")
+        output_available = bool(sound_state.get("available"))
+        mic_available = bool(sound_state.get("microphone_available"))
         volume_label = Gtk.Label(label=volume_text, xalign=0)
         body.pack_start(volume_label, False, False, 0)
         volume = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 150, 5)
@@ -558,20 +578,20 @@ if GTK_AVAILABLE:
         def change_volume(scale: Gtk.Scale) -> None:
             if not output_available:
                 return
-            result = _run(["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", f"{scale.get_value()/100:.2f}"])
-            if result.returncode:
-                volume_label.set_text("Volume control failed")
-                return
-            current = _run(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"])
-            volume_label.set_text(current.stdout.strip() if current.returncode == 0 else "Volume state unavailable")
+            try:
+                volume_label.set_text(services.set_volume(scale.get_value() / 100))
+            except ServiceError as exc:
+                volume_label.set_text(f"Volume control unavailable: {exc}")
         volume.connect("value-changed", change_volume)
         body.pack_start(volume, False, False, 0)
-        mic_state = _run(["wpctl", "get-volume", "@DEFAULT_AUDIO_SOURCE@"]).stdout if mic_available else ""
-        mic_state_label = "Microphone · muted" if "MUTED" in mic_state else "Microphone · live"
+        mic_state_label = ("Microphone · muted" if sound_state.get("microphone_muted")
+                           else "Microphone · live")
         def toggle_microphone(button: Gtk.Button) -> None:
-            _run(["wpctl", "set-mute", "@DEFAULT_AUDIO_SOURCE@", "toggle"])
-            state = _run(["wpctl", "get-volume", "@DEFAULT_AUDIO_SOURCE@"]).stdout
-            button.set_label("Microphone · muted" if "MUTED" in state else "Microphone · live")
+            try:
+                button.set_label("Microphone · muted" if services.toggle_microphone()
+                                 else "Microphone · live")
+            except ServiceError as exc:
+                button.set_label(f"Microphone unavailable: {exc}")
         mic = _button(mic_state_label if mic_available else "Microphone control unavailable", toggle_microphone)
         mic.set_sensitive(mic_available)
         body.pack_start(mic, False, False, 0)
@@ -618,7 +638,11 @@ if GTK_AVAILABLE:
         title.get_style_context().add_class("pk-title")
         heading.pack_start(title, True, True, 0)
         body.pack_start(heading, False, False, 4)
-        count, dnd, content = notification_state()
+        count, _reported_dnd, content = notification_state()
+        services = PKServiceClient()
+        dnd = services.dnd_state()
+        if dnd is None:
+            dnd = _reported_dnd
         summary = Gtk.Label(label=("Notification service unavailable" if count is None else f"{'Notifications available' if count else 'No active notifications'} · {'Do not disturb' if dnd else 'Alerts on'}"), xalign=0)
         summary.get_style_context().add_class("pk-muted")
         body.pack_start(summary, False, False, 0)
@@ -634,8 +658,12 @@ if GTK_AVAILABLE:
         if count is not None:
             controls = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
             def toggle_dnd(_b: Any) -> None:
-                _run(["makoctl", "mode", "-r" if dnd else "-a", "do-not-disturb"])
-                summary.set_text("Do not disturb updated. Reopen to confirm current state.")
+                try:
+                    services.set_dnd(not bool(dnd))
+                    current = services.dnd_state()
+                    summary.set_text(f"Notifications available · {'Do not disturb' if current else 'Alerts on'}")
+                except ServiceError as exc:
+                    summary.set_text(f"Notification control unavailable: {exc}")
             controls.pack_start(_button("Turn alerts on" if dnd else "Do not disturb", toggle_dnd), True, True, 0)
             controls.pack_start(_button("Restore latest", lambda _b: _run(["makoctl", "restore"])), True, True, 0)
             controls.pack_start(_button("Clear active", lambda _b: _run(["makoctl", "dismiss", "--all"])) , True, True, 0)
@@ -753,7 +781,11 @@ if GTK_AVAILABLE:
         global ACTIVE_APPLICATION
         args = argv or sys.argv[1:]
         mode = args[0] if args else "settings"
+        broker_process = None
         try:
+            if mode == "dock":
+                from shell.src.services.session import ensure_broker
+                broker_process = ensure_broker()
             _log_surface(f"starting mode={mode!r} uid={os.getuid()} DISPLAY={os.getenv('DISPLAY')!r} "
                          f"WAYLAND_DISPLAY={os.getenv('WAYLAND_DISPLAY')!r} "
                          f"XDG_RUNTIME_DIR={os.getenv('XDG_RUNTIME_DIR')!r} "
@@ -783,9 +815,15 @@ if GTK_AVAILABLE:
             detail = traceback.format_exc()
             _log_surface(detail)
             print(detail, file=sys.stderr)
+            if broker_process is not None:
+                from shell.src.services.session import stop_broker
+                stop_broker(broker_process)
             return 1
         Gtk.main()
         _log_surface(f"closed mode={mode!r}")
+        if broker_process is not None:
+            from shell.src.services.session import stop_broker
+            stop_broker(broker_process)
         return 0
 else:
     def main(argv: list[str] | None = None) -> int:

@@ -183,6 +183,59 @@ class TestSystemService(unittest.TestCase):
 
 
 class TestTypedSettingsAndPackages(unittest.TestCase):
+    def test_network_state_does_not_expose_wifi_radio_without_wireless_device(self):
+        with patch("shell.src.ui.native_services.shutil.which", return_value="/usr/bin/nmcli"), \
+             patch("shell.src.ui.native_services._command", return_value=subprocess.CompletedProcess(
+                 ["nmcli"], 0, "ens2:ethernet:connected:Wired connection 1\nlo:loopback:connected (externally):lo\n", "")) as command:
+            state = SettingsService.network_state()
+        self.assertTrue(state["available"])
+        self.assertFalse(state["wifi_available"])
+        self.assertIsNone(state["wifi_enabled"])
+        command.assert_called_once()
+
+    def test_wifi_toggle_refuses_when_only_ethernet_is_present(self):
+        with patch("shell.src.ui.native_services.shutil.which", return_value="/usr/bin/nmcli"), \
+             patch("shell.src.ui.native_services._command", return_value=subprocess.CompletedProcess(
+                 ["nmcli"], 0, "ens2:ethernet:connected:Wired connection 1\n", "")) as command:
+            with self.assertRaisesRegex(ServiceError, "no wireless adapter"):
+                SettingsService.set_wifi(True)
+        command.assert_called_once()
+
+    def test_wifi_radio_state_is_read_when_wireless_device_exists(self):
+        with patch("shell.src.ui.native_services.shutil.which", return_value="/usr/bin/nmcli"), \
+             patch("shell.src.ui.native_services._command", side_effect=[
+                 subprocess.CompletedProcess(["nmcli"], 0, "wlan0:wifi:connected:TestNet\n", ""),
+                 subprocess.CompletedProcess(["nmcli"], 0, "enabled\n", ""),
+             ]):
+            state = SettingsService.network_state()
+        self.assertTrue(state["wifi_available"])
+        self.assertTrue(state["wifi_enabled"])
+
+    def test_pipewire_status_parser_discovers_default_outputs_and_inputs(self):
+        status = """Audio
+ ├─ Sinks:
+ │  * 52. Virtual Output [vol: 0.65]
+ │    53. HDMI Output [vol: 1.00]
+ ├─ Sources:
+ │  * 61. Virtual Input [vol: 1.00]
+"""
+        outputs, inputs = SettingsService.parse_audio_nodes(status)
+        self.assertEqual(outputs, [{"id": 52, "name": "Virtual Output [vol: 0.65]", "default": True},
+                                   {"id": 53, "name": "HDMI Output [vol: 1.00]", "default": False}])
+        self.assertEqual(inputs, [{"id": 61, "name": "Virtual Input [vol: 1.00]", "default": True}])
+
+    def test_pipewire_default_selection_requires_a_current_backend_node(self):
+        with patch.object(SettingsService, "audio_state", return_value={"outputs": [{"id": 12}], "inputs": []}), \
+             patch("shell.src.ui.native_services._command",
+                   return_value=__import__("subprocess").CompletedProcess([], 0, "", "")) as command:
+            SettingsService.select_audio_device("output", 12)
+        self.assertEqual(command.call_args.args[0], ["wpctl", "set-default", "12"])
+        with patch.object(SettingsService, "audio_state", return_value={"outputs": [], "inputs": []}), \
+             patch("shell.src.ui.native_services._command") as command:
+            with self.assertRaisesRegex(ServiceError, "not a current"):
+                SettingsService.select_audio_device("output", 999)
+        command.assert_not_called()
+
     def test_volume_is_range_checked_before_backend_call(self):
         with patch("shell.src.ui.native_services._command") as command:
             with self.assertRaises(ServiceError):

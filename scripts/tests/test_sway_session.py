@@ -24,26 +24,30 @@ PANEL_SPEC.loader.exec_module(PANEL_STATUS)
 
 class TestSwaySessionPackaging(unittest.TestCase):
     def test_panel_exposes_live_system_state_and_surface_controls(self):
-        with patch.object(PANEL_STATUS.shutil, "which", return_value=None):
+        unavailable = type("Client", (), {
+            "__init__": lambda self, **_kwargs: None,
+            "network_state": lambda self: {"available": False, "message": "unavailable"},
+            "audio_state": lambda self: {"available": False, "message": "unavailable"},
+            "dnd_state": lambda self: None,
+        })
+        with patch.object(PANEL_STATUS, "PKServiceClient", unavailable):
             blocks = PANEL_STATUS.system_blocks(now=0)
         names = [block["name"] for block in blocks]
         self.assertEqual(names, ["launcher", "network", "audio", "microphone", "power", "notifications", "quick", "assistant", "calendar"])
         self.assertIn("unavailable", blocks[1]["full_text"])
         self.assertIn("unavailable", blocks[2]["full_text"])
+        self.assertIn("!", blocks[5]["full_text"])
         self.assertTrue(any(token in blocks[4]["full_text"] for token in ("AC power", "Battery")))
 
     def test_panel_microphone_status_tracks_backend_mute_state(self):
-        def backend(argv):
-            if argv[1] == "inspect":
-                return "available"
-            if argv[1:3] == ["get-volume", "@DEFAULT_AUDIO_SOURCE@"]:
-                return "Volume: 1.00 [MUTED]"
-            if argv[1:3] == ["get-volume", "@DEFAULT_AUDIO_SINK@"]:
-                return "Volume: 0.77"
-            return ""
-
-        with patch.object(PANEL_STATUS.shutil, "which", side_effect=lambda name: "/usr/bin/wpctl" if name == "wpctl" else None), \
-             patch.object(PANEL_STATUS, "_run", side_effect=backend):
+        class Client:
+            def __init__(self, **_kwargs): pass
+            def network_state(self): return {"available": True, "devices": "wlan0 connected"}
+            def audio_state(self):
+                return {"available": True, "volume": "Volume: 0.77", "microphone_muted": True,
+                        "microphone_available": True}
+            def dnd_state(self): return False
+        with patch.object(PANEL_STATUS, "PKServiceClient", Client):
             blocks = PANEL_STATUS.system_blocks(now=0)
         self.assertIn("Microphone muted", blocks[3]["full_text"])
 
@@ -59,11 +63,13 @@ class TestSwaySessionPackaging(unittest.TestCase):
         self.assertEqual(popen.call_args.args[0], ["/usr/bin/pk-settings"])
 
     def test_notification_middle_click_toggles_real_dnd_backend(self):
-        with patch.object(PANEL_STATUS, "_run", return_value=""), \
-             patch.object(PANEL_STATUS.subprocess, "run") as run, \
-             patch.object(PANEL_STATUS, "_log_input"):
+        client = type("Client", (), {"__init__": lambda self, **_kwargs: None,
+                                      "dnd_state": lambda self: False,
+                                      "set_dnd": lambda self, enabled: calls.append(enabled)})
+        calls = []
+        with patch.object(PANEL_STATUS, "PKServiceClient", client), patch.object(PANEL_STATUS, "_log_input"):
             PANEL_STATUS.dispatch_click({"name": "notifications", "button": 2})
-        self.assertEqual(run.call_args.args[0], ["makoctl", "mode", "-a", "do-not-disturb"])
+        self.assertEqual(calls, [True])
 
     @unittest.skipIf(os.name == "nt", "Creating Unix service symlinks is not privileged on Windows")
     def test_session_selection_replaces_existing_links_idempotently(self):

@@ -28,6 +28,8 @@ import time
 from pathlib import Path
 from typing import Any, Dict, Optional
 
+from shell.src.services.client import PKServiceClient
+
 logger = logging.getLogger("pk.shell.gui")
 
 try:
@@ -1144,12 +1146,8 @@ if GTK_AVAILABLE:
             if self.notification_manager:
                 self.notification_manager.add("Power", f"{label} PK-OS guest...")
             try:
-                systemctl = shutil.which("systemctl")
-                sudo = shutil.which("sudo")
-                if not systemctl or not sudo:
-                    raise RuntimeError("Guest systemctl or sudo is unavailable.")
-                subprocess.Popen([sudo, systemctl, action])
-                self._log_to_console(f"Guest {action} request dispatched.")
+                PKServiceClient().power_action(action)
+                self._log_to_console(f"Guest {action} request accepted by system service.")
             except Exception as exc:
                 logger.error("Guest %s request failed: %s", action, exc)
                 self.hud_response.set_text(f"Guest lifecycle request failed: {exc}")

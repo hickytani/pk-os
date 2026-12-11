@@ -181,6 +181,9 @@ QEMU_ARGS+=(
   "-m" "${MEM_MB}"
   "-smp" "${SMP_CORES}"
   "-drive" "file=${DISK_IMAGE},format=raw,if=virtio"
+  # A disposable QEMU user-network NIC gives NetworkManager a real virtual
+  # Ethernet device without bridged access to the physical host network.
+  "-nic" "user,model=virtio-net-pci"
   "-no-reboot"
 )
 

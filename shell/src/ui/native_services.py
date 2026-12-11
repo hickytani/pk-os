@@ -9,6 +9,7 @@ from __future__ import annotations
 import configparser
 import ctypes
 import errno
+import json
 import os
 import platform
 import pwd
@@ -21,7 +22,7 @@ import urllib.parse
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable
+from typing import Any, Iterable
 
 
 class ServiceError(RuntimeError):
@@ -498,18 +499,61 @@ class SystemService:
             model = next((line.partition(":")[2].strip() for line in lines
                           if line.lower().startswith(("model name", "hardware"))), "CPU model unavailable")
             values["Processor"] = model
+            logical = sum(1 for line in lines if line.lower().startswith("processor"))
+            values["Logical CPUs"] = str(logical or os.cpu_count() or "Unavailable")
         except OSError:
             values["Processor"] = "CPU details unavailable"
+            values["Logical CPUs"] = str(os.cpu_count() or "Unavailable")
         values["Architecture"] = platform.machine()
+        renderer = os.environ.get("WLR_RENDERER")
+        values["Renderer"] = (f"Compositor renderer configured: {renderer} (not independently queried)"
+                              if renderer else "Compositor renderer not reported")
         try:
             cards = []
             for device in (self.sysfs / "class/drm").glob("card[0-9]*"):
                 vendor, model = device / "device/vendor", device / "device/device"
                 if vendor.is_file() and model.is_file():
-                    cards.append(f"{device.name}: vendor {vendor.read_text().strip()}, device {model.read_text().strip()}")
+                    driver = device / "device/driver"
+                    driver_name = driver.resolve().name if driver.exists() else "driver unavailable"
+                    cards.append(f"{device.name}: vendor {vendor.read_text().strip()}, device "
+                                 f"{model.read_text().strip()}, driver {driver_name}")
             values["Graphics devices"] = "\n".join(cards) if cards else "No GPU telemetry interface detected"
         except OSError:
             values["Graphics devices"] = "GPU information unavailable"
+        try:
+            result = _command(["lsblk", "--json", "--bytes", "--output",
+                               "NAME,TYPE,SIZE,MODEL,TRAN,FSTYPE,LABEL,UUID,MOUNTPOINTS"], timeout=3.0)
+            if result.returncode == 0:
+                payload = json.loads(result.stdout)
+                rows = []
+                def walk(items):
+                    for item in items:
+                        rows.append(" / ".join(str(item.get(key) or "-") for key in
+                                               ("name", "type", "size", "model", "tran", "fstype", "label", "uuid", "mountpoints")))
+                        walk(item.get("children") or [])
+                walk(payload.get("blockdevices") or [])
+                values["Storage devices"] = "\n".join(rows) if rows else "No block devices reported"
+            else:
+                values["Storage devices"] = "lsblk could not enumerate block devices"
+        except (OSError, ValueError, TypeError):
+            values["Storage devices"] = "Block device inventory unavailable"
+        try:
+            batteries = []
+            for device in (self.sysfs / "class/power_supply").iterdir():
+                kind = (device / "type").read_text().strip()
+                if kind == "Battery":
+                    capacity = (device / "capacity").read_text().strip()
+                    status = (device / "status").read_text().strip()
+                    batteries.append(f"{device.name}: {capacity}% ({status})")
+            values["Battery"] = "\n".join(batteries) if batteries else "No battery device detected"
+        except OSError:
+            values["Battery"] = "Battery information unavailable"
+        for name, argv in (("PCI devices", ["lspci", "-nnk"]), ("USB devices", ["lsusb"])):
+            if not shutil.which(argv[0]):
+                values[name] = f"{argv[0]} inventory tool is not installed"
+                continue
+            result = _command(argv, timeout=3.0)
+            values[name] = result.stdout.strip() if result.returncode == 0 else f"{name} inventory unavailable"
         return values
 
     def terminate_user_process(self, pid: int) -> None:
@@ -551,17 +595,55 @@ class SettingsService:
     """Explicit controls for available per-user settings backends."""
 
     @staticmethod
-    def audio_state() -> dict[str, str | bool]:
+    def audio_state() -> dict[str, Any]:
         if not shutil.which("wpctl"):
             return {"available": False, "message": "PipeWire audio service unavailable"}
-        sink = _command(["wpctl", "inspect", "@DEFAULT_AUDIO_SINK@"])
-        source = _command(["wpctl", "get-volume", "@DEFAULT_AUDIO_SOURCE@"])
-        volume = _command(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"])
-        if sink.returncode:
+        status = _command(["wpctl", "status", "-n"], timeout=1.5)
+        outputs, inputs = SettingsService.parse_audio_nodes(status.stdout if status.returncode == 0 else "")
+        volume = _command(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"], timeout=1.5)
+        source = _command(["wpctl", "get-volume", "@DEFAULT_AUDIO_SOURCE@"], timeout=1.5)
+        if volume.returncode:
             return {"available": False, "message": "No default audio output device"}
         return {"available": True, "volume": volume.stdout.strip(),
                 "microphone_muted": "MUTED" in source.stdout,
-                "microphone_available": source.returncode == 0}
+                "microphone_available": source.returncode == 0,
+                "devices": status.stdout.strip() if status.returncode == 0 else "Audio device list unavailable",
+                "outputs": outputs, "inputs": inputs}
+
+    @staticmethod
+    def parse_audio_nodes(status: str) -> tuple[list[dict[str, str | int | bool]], list[dict[str, str | int | bool]]]:
+        outputs: list[dict[str, str | int | bool]] = []
+        inputs: list[dict[str, str | int | bool]] = []
+        current: list[dict[str, str | int | bool]] | None = None
+        for line in status.splitlines():
+            stripped = line.strip()
+            if stripped.endswith("Sinks:"):
+                current = outputs
+                continue
+            if stripped.endswith("Sources:"):
+                current = inputs
+                continue
+            if stripped.endswith(":") and ("Sinks" not in stripped and "Sources" not in stripped):
+                current = None
+            if current is None:
+                continue
+            match = re.match(r"^\s*[│| ]*([*]?)\s*(\d+)\.\s+(.+?)\s*$", line)
+            if match:
+                current.append({"id": int(match.group(2)), "name": match.group(3),
+                                "default": match.group(1) == "*"})
+        return outputs, inputs
+
+    @staticmethod
+    def select_audio_device(direction: str, node_id: int) -> None:
+        if direction not in {"output", "input"} or type(node_id) is not int or node_id < 1:
+            raise ServiceError("Audio device selection is invalid")
+        state = SettingsService.audio_state()
+        choices = state.get("outputs" if direction == "output" else "inputs", [])
+        if not any(item.get("id") == node_id for item in choices if isinstance(item, dict)):
+            raise ServiceError("That device is not a current PipeWire output or input")
+        result = _command(["wpctl", "set-default", str(node_id)], timeout=3.0)
+        if result.returncode:
+            raise ServiceError(result.stderr.strip() or "Default audio device could not be changed")
 
     @staticmethod
     def set_volume(value: float) -> str:
@@ -587,19 +669,27 @@ class SettingsService:
     def network_state() -> dict[str, str | bool | None]:
         if not shutil.which("nmcli"):
             return {"available": False, "wifi_enabled": None, "message": "NetworkManager is unavailable"}
-        state = _command(["nmcli", "-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "device"])
+        state = _command(["nmcli", "-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "device"], timeout=2.0)
         if state.returncode:
             return {"available": False, "wifi_enabled": None,
                     "message": state.stderr.strip() or "NetworkManager query failed"}
-        radio = _command(["nmcli", "radio", "wifi"])
-        wifi_enabled = radio.stdout.strip().lower() == "enabled" if radio.returncode == 0 else None
-        return {"available": True, "wifi_enabled": wifi_enabled,
+        wifi_available = any(
+            len(fields := line.split(":", 3)) > 1 and fields[1].strip().lower() in {"wifi", "wireless"}
+            for line in state.stdout.splitlines()
+        )
+        radio = _command(["nmcli", "radio", "wifi"], timeout=2.0) if wifi_available else None
+        wifi_enabled = (radio.stdout.strip().lower() == "enabled"
+                        if radio is not None and radio.returncode == 0 else None)
+        return {"available": True, "wifi_available": wifi_available, "wifi_enabled": wifi_enabled,
                 "devices": state.stdout.strip() or "No network devices"}
 
     @staticmethod
     def set_wifi(enabled: bool) -> None:
         if not shutil.which("nmcli"):
             raise ServiceError("NetworkManager is unavailable")
+        state = SettingsService.network_state()
+        if not state.get("wifi_available"):
+            raise ServiceError("Wi-Fi is unavailable because no wireless adapter is present")
         result = _command(["nmcli", "radio", "wifi", "on" if enabled else "off"])
         if result.returncode:
             raise ServiceError(result.stderr.strip() or "Wi-Fi state could not be changed")

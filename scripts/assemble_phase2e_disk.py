@@ -412,6 +412,9 @@ def main():
             'SUBSYSTEM=="input", GROUP="input", MODE="0660"\n'
         )
 
+        run_cmd([sys.executable, str(REPO_ROOT / "scripts" / "guest_security.py"), str(MNT_ROOT)],
+                "Applying PK-OS account and sudo policy")
+
         # Save kernel artifacts for ESP staging
         esp_vmlinuz_data = vmlinuz_path.read_bytes()
         esp_initrd_data = initrd_path.read_bytes()

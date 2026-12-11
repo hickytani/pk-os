@@ -308,9 +308,12 @@ chroot "${ROOTFS_CHROOT}" passwd -d root || true
 
 # Configure unprivileged desktop user 'pkos' for cage Wayland session
 if ! chroot "${ROOTFS_CHROOT}" id -u pkos >/dev/null 2>&1; then
-  chroot "${ROOTFS_CHROOT}" useradd -m -s /bin/bash -u 1000 -G video,input,render,audio,tty,sudo pkos || true
+  chroot "${ROOTFS_CHROOT}" useradd -m -s /bin/bash -u 1000 -G video,input,render,audio,tty pkos || true
   chroot "${ROOTFS_CHROOT}" passwd -d pkos || true
 fi
+
+# Lock empty test-build passwords and keep only narrow session power actions in sudoers.
+python3 "${REPO_ROOT}/scripts/guest_security.py" "${ROOTFS_CHROOT}"
 
 if [ "${WITH_GRAPHICAL}" = true ]; then
   mkdir -p "${ROOTFS_CHROOT}/home/pkos/.config/mako" "${ROOTFS_CHROOT}/home/pkos/.config/pk-os"
@@ -355,7 +358,7 @@ if [ "${FORMAT}" = "tar" ]; then
   ln -sf "$(basename "${OUTPUT_TAR}")" "${LATEST_TAR}"
   
   # Checksum
-  (cd "${OUTPUT_DIR}" && sha256sum "$(basename "${OUTPUT_TAR}")" >> "${OUTPUT_DIR}/SHA256SUMS")
+  (cd "${OUTPUT_DIR}" && sha256sum "$(basename "${OUTPUT_TAR}")" >> "SHA256SUMS")
   
   SIZE_MB=$(du -m "${OUTPUT_TAR}" | cut -f1)
   SHA256=$(sha256sum "${OUTPUT_TAR}" | cut -d' ' -f1)

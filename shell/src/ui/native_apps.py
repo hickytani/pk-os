@@ -13,6 +13,7 @@ import traceback
 from pathlib import Path
 
 from shell.src.ui.native_services import FilesService, PackageService, ProcessInfo, ServiceError, SettingsService, SystemService
+from shell.src.services.client import PKServiceClient
 
 try:
     import gi
@@ -544,7 +545,13 @@ if GTK_AVAILABLE:
         root_button.connect("clicked", lambda _b: _safe_callback(navigate, Path("/")))
         root_row.add(root_button)
         sidebar.add(root_row)
-        for mount, fs_type in FilesService.mounted_volumes():
+        try:
+            volume_rows = PKServiceClient().storage_state().get("mounts", [])
+        except ServiceError as exc:
+            LOG.warning("Storage service unavailable for Files volume list: %s", exc)
+            volume_rows = []
+        for volume in volume_rows:
+            mount, fs_type = str(volume["mount"]), str(volume["type"])
             if mount == "/":
                 continue
             compact_places.append_text(f"{Path(mount).name or mount} · {fs_type}")
@@ -682,7 +689,7 @@ if GTK_AVAILABLE:
         scroller.add(content)
         outer.pack_start(body, True, True, 0)
         window.add(outer)
-        services = SettingsService()
+        services = PKServiceClient()
         pages: dict[str, callable] = {}
         current_page = {"name": "Appearance"}
         picker_sync = {"active": False}
@@ -806,8 +813,9 @@ if GTK_AVAILABLE:
         def network() -> None:
             state = services.network_state()
             section("Network", str(state.get("devices", state.get("message", "Unavailable"))))
-            enabled = None
-            if state.get("available"):
+            if state.get("available") and not state.get("wifi_available"):
+                section("Wi-Fi radio", "Unavailable because no wireless adapter is present.")
+            elif state.get("available"):
                 enabled = state.get("wifi_enabled")
                 toggle = Gtk.CheckButton(label="Wi-Fi radio enabled")
                 toggle.set_active(bool(enabled))
@@ -820,7 +828,26 @@ if GTK_AVAILABLE:
             if not state.get("available"):
                 section("Sound", str(state.get("message")))
                 return
-            section("Sound", "Volume is read from and written to the current PipeWire default output.")
+            section("Sound", "Device and default output state are read from PipeWire/WirePlumber.")
+            if state.get("devices"):
+                section("Audio devices", str(state["devices"]))
+            for title, direction, key in (("Default output", "output", "outputs"),
+                                          ("Default input", "input", "inputs")):
+                devices = state.get(key, [])
+                if not devices:
+                    continue
+                selector = Gtk.ComboBoxText()
+                for device in devices:
+                    selector.append(str(device["id"]), str(device["name"]))
+                    if device.get("default"):
+                        selector.set_active_id(str(device["id"]))
+                if selector.get_active_id() is None:
+                    selector.set_active(0)
+                content.pack_start(selector, False, False, 0)
+                content.pack_start(_button(f"Set {title.lower()}", lambda _b, combo=selector, kind=direction:
+                                            (_safe_callback(services.select_audio_device, kind,
+                                                            int(combo.get_active_id() or 0)), show_page("Sound"))),
+                                   False, False, 0)
             scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 150, 1)
             match = re.search(r"Volume:\s*([0-9.]+)", str(state.get("volume", "")))
             scale.set_value(float(match.group(1)) * 100 if match else 0)
@@ -888,24 +915,42 @@ if GTK_AVAILABLE:
             content.pack_start(_text_view(state), True, True, 0)
 
         def users() -> None:
-            import pwd
-            user = pwd.getpwuid(os.getuid())
-            section("Users and security", f"Current user: {user.pw_name} · UID {user.pw_uid}\nAccount and privilege changes require a PolicyKit helper, which is not installed.")
+            user = services.current_user()
+            section("Users and security",
+                    f"Current user: {user.get('username', 'Unavailable')} · UID {user.get('uid', 'Unavailable')}\n"
+                    f"Groups: {', '.join(user.get('groups', [])) or 'Unavailable'}\n"
+                    "Password authentication and account administration remain with the guest OS; PK Settings does not handle credentials.")
 
         def storage() -> None:
             rows = services.storage_state()
-            section("Storage", "Mounted filesystems reported by /proc/mounts")
-            if not rows:
+            section("Storage", str(rows.get("message") or "Mounted filesystems and block devices reported by the PK service"))
+            if not rows.get("mounts"):
                 section("Volumes", "No readable mounted volumes were found")
-            for row in rows:
+            for row in rows.get("mounts", []):
                 section(str(row["mount"]), f"{row['device']} · {row['type']} · {_format_bytes(row['used'])} used of {_format_bytes(row['total'])}")
+            for device in rows.get("devices", []):
+                if device.get("type") in ("disk", "part", "rom"):
+                    details = " · ".join(str(device.get(key)) for key in
+                                         ("type", "size", "model", "tran", "fstype", "label") if device.get(key))
+                    section(str(device.get("name") or "Block device"), details or "Device properties unavailable")
+                    removable = device.get("rm") is True or str(device.get("tran") or "").lower() == "usb"
+                    device_uuid = device.get("uuid")
+                    if removable and device_uuid:
+                        mounted = bool(device.get("mountpoints"))
+                        action = "Unmount removable device" if mounted else "Mount removable device"
+                        callback = services.unmount_removable if mounted else services.mount_removable
+                        content.pack_start(_button(action, lambda _b, uid=str(device_uuid), cb=callback:
+                                                   (_safe_callback(cb, uid), show_page("Storage"))), False, False, 0)
 
         def about() -> None:
-            section("About PK-OS", "System values read directly from os-release, uname and procfs.")
-            for key, value in SettingsService.about_state().items():
+            section("About PK-OS", "System values are read through the PK OS service broker from the running guest.")
+            for key, value in services.about_state().items():
                 section(key, value)
-            memory = SystemService().memory()
+            memory = services.memory()
             section("Memory", SystemService._memory_label(memory.get("used_kib"), memory.get("total_kib")))
+            for key, value in services.hardware().items():
+                section(key, value)
+            section("PK service diagnostics", json.dumps(services.diagnostics(), indent=2, sort_keys=True))
 
         for page, draw in (("Appearance", appearance), ("Display", display), ("Network", network),
                            ("Sound", sound), ("Microphone and privacy", microphone),
@@ -1029,18 +1074,19 @@ if GTK_AVAILABLE:
         notebook.append_page(hardware_page, Gtk.Label(label="Hardware"))
 
         def refresh_all() -> None:
-            metrics = service.overview()
+            metrics = PKServiceClient().overview()
             for key, value in metrics.items():
                 labels[key].set_text(value)
             store.clear()
             for proc in sorted(service.processes(), key=lambda row: row.cpu_percent, reverse=True):
                 store.append([proc.name, proc.pid, proc.user, proc.state, proc.cpu_percent, proc.command, proc.memory_kib])
+            storage = PKServiceClient().storage_state()
             fs_text.set_text("\n".join(f"{item['mount']}  {item['used'] // (1024**2)} / {item['total'] // (1024**2)} MiB  ({item['type']})"
-                                        for item in SettingsService.storage_state()) or "Filesystem usage unavailable")
+                                        for item in storage.get("mounts", [])) or "Filesystem usage unavailable")
             rates = service.network_rates()
             network_text.set_text("\n".join(f"{name}: receive {_format_bytes(int(rx))}/s · transmit {_format_bytes(int(tx))}/s"
                                               for name, (rx, tx) in rates.items()) or "No active non-loopback network interfaces reported")
-            hardware_text.set_text("\n".join(f"{key}: {value}" for key, value in service.hardware().items()))
+            hardware_text.set_text("\n".join(f"{key}: {value}" for key, value in PKServiceClient().hardware().items()))
 
         def show_process_details(view, path, parent) -> None:
             visible_model = view.get_model()

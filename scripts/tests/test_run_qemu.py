@@ -47,6 +47,10 @@ class TestQemuRunnerLifecycle(unittest.TestCase):
         self.assertIn('if [ "${QMP_KEYBOARD_ONLY}" = false ]; then', RUNNER)
         self.assertIn('"-device" "usb-tablet,id=pkos-acceptance-tablet"', RUNNER)
 
+    def test_runner_uses_disposable_user_network_not_host_bridging(self):
+        self.assertIn('"-nic" "user,model=virtio-net-pci"', RUNNER)
+        self.assertNotIn('"-netdev" "bridge', RUNNER)
+
 
 if __name__ == "__main__":
     unittest.main()

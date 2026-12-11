@@ -223,7 +223,6 @@ EOF
 
 echo "PK-OS 0.1.0 LTS (\l)" > "${MNT_ROOT}/etc/issue"
 echo "pk-os" > "${MNT_ROOT}/etc/hostname"
-chroot "${MNT_ROOT}" passwd -d root 2>/dev/null || true
 
 mkdir -p "${MNT_ROOT}/etc/systemd/system/getty.target.wants"
 ln -sf /lib/systemd/system/serial-getty@.service \
@@ -245,6 +244,9 @@ ln -sf /lib/systemd/system/pk-session.service \
   "${MNT_ROOT}/etc/systemd/system/graphical.target.wants/pk-session.service"
 ln -sf /lib/systemd/system/pk-intelligenced.service \
   "${MNT_ROOT}/etc/systemd/system/graphical.target.wants/pk-intelligenced.service"
+
+# Apply locked-empty-password and narrow sudo policy to the extracted guest tree.
+python3 "${REPO_ROOT}/scripts/guest_security.py" "${MNT_ROOT}"
 
 ln -sf /lib/systemd/system/graphical.target "${MNT_ROOT}/etc/systemd/system/default.target"
 
