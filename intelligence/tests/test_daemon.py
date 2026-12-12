@@ -109,7 +109,16 @@ class TestDispatch(unittest.TestCase):
     def test_dispatch_ambiguous_returns_error(self):
         response = self.daemon._dispatch({"query": "do something totally unknown"})
         if not response["ok"]:
-            self.assertIn(response["error"], ["ambiguous_query", "security_rejection"])
+            self.assertIn(response["error"], ["ambiguous_query", "security_rejection", "model_unavailable"])
+
+    def test_daemon_fails_closed_when_trained_model_is_not_installed(self):
+        with patch.dict("os.environ", {"PK_ASSISTANT_BASE_MODEL": "/missing/base",
+                                        "PK_ASSISTANT_ADAPTER": "/missing/adapter"}):
+            daemon = PkIntelligenceDaemon()
+        response = daemon._dispatch({"query": "open settings"})
+        self.assertFalse(response["ok"])
+        self.assertEqual(response["error"], "model_unavailable")
+        self.assertNotEqual(response.get("intent"), "launch_application")
 
 
 class TestDaemonInit(unittest.TestCase):

@@ -17,7 +17,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from intelligence.src.local_training import (
-    DEFAULT_DATASET,
+    DEFAULT_PLANNING_DATASET,
     format_example,
     load_examples,
     split_examples,
@@ -29,10 +29,10 @@ def _arguments() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model-path", type=Path, required=True, help="Existing local causal model directory")
     parser.add_argument("--output-dir", type=Path, required=True, help="New directory for the LoRA adapter and report")
-    parser.add_argument("--dataset", type=Path, default=DEFAULT_DATASET, help="Versioned JSONL prompt/response dataset")
+    parser.add_argument("--dataset", type=Path, default=DEFAULT_PLANNING_DATASET, help="Versioned JSONL prompt/plan dataset")
     parser.add_argument("--epochs", type=float, default=1.0)
     parser.add_argument("--seed", type=int, default=42)
-    parser.add_argument("--max-length", type=int, default=384)
+    parser.add_argument("--max-length", type=int, default=192)
     parser.add_argument("--learning-rate", type=float, default=2e-4)
     parser.add_argument("--validation-fraction", type=float, default=0.2)
     parser.add_argument("--validate-only", action="store_true", help="Validate and report split without ML dependencies")
@@ -101,7 +101,6 @@ def run(args: argparse.Namespace) -> Dict[str, Any]:
             Trainer,
             TrainingArguments,
         )
-        from datasets import Dataset
     except ImportError as exc:
         raise RuntimeError(
             "Optional local training dependencies are missing. Install intelligence/requirements-training.txt "
@@ -126,6 +125,7 @@ def run(args: argparse.Namespace) -> Dict[str, Any]:
         torch_dtype=torch.float32 if device == "cpu" else "auto",
     )
     model.config.use_cache = False
+    model.gradient_checkpointing_enable()
     model = get_peft_model(
         model,
         LoraConfig(
@@ -138,15 +138,19 @@ def run(args: argparse.Namespace) -> Dict[str, Any]:
         ),
     )
 
-    def tokenize(batch: Dict[str, Any]) -> Dict[str, Any]:
-        return tokenizer(
-            [format_example(example) for example in batch["example"]],
-            truncation=True,
-            max_length=args.max_length,
-        )
+    class TokenizedExamples(torch.utils.data.Dataset):
+        def __init__(self, rows):
+            self.rows = [tokenizer(format_example(row), truncation=True,
+                                   max_length=args.max_length) for row in rows]
 
-    train_data = Dataset.from_dict({"example": train_examples}).map(tokenize, batched=True)
-    validation_data = Dataset.from_dict({"example": validation_examples}).map(tokenize, batched=True)
+        def __len__(self):
+            return len(self.rows)
+
+        def __getitem__(self, index):
+            return self.rows[index]
+
+    train_data = TokenizedExamples(train_examples)
+    validation_data = TokenizedExamples(validation_examples)
     args.output_dir.mkdir(parents=True, exist_ok=True)
     training = TrainingArguments(
         output_dir=str(args.output_dir / "checkpoints"),
@@ -155,7 +159,8 @@ def run(args: argparse.Namespace) -> Dict[str, Any]:
         per_device_train_batch_size=1,
         per_device_eval_batch_size=1,
         gradient_accumulation_steps=4,
-        evaluation_strategy="epoch",
+        gradient_checkpointing=True,
+        eval_strategy="epoch",
         save_strategy="epoch",
         logging_strategy="epoch",
         report_to=[],

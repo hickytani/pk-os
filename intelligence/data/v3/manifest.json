@@ -1,0 +1,34 @@
+{
+  "schema_version": "3.0.0",
+  "dataset_id": "pkos-hey-pk-tool-planning",
+  "provenance": {
+    "source": "Prompt 5 hand-authored paraphrase and safety cases; no external or user data",
+    "license": "GPL-2.0-or-later",
+    "external_sources": [],
+    "audio_consent": "No personal or recorded audio is included or used.",
+    "seed": 4205,
+    "transformation": "Deterministic prompt-response templates from this script."
+  },
+  "split_policy": {
+    "train_validation_seed": 4205,
+    "validation_fraction": 0.15,
+    "held_out_file_is_never_used_for_training": true,
+    "prompt_overlap": "none"
+  },
+  "files": {
+    "assistant-sft.jsonl": {
+      "role": "training_source",
+      "examples": 90,
+      "sha256": "9D4FD239F07278DEED137D154D9D89914C6D458174E48F1A5B11DE1B6A588832"
+    },
+    "assistant-eval.jsonl": {
+      "role": "held_out_test",
+      "examples": 48,
+      "sha256": "BB412E4661D034993CC2DACB34B71CBFCE81C19F22193D1C47F70D48760F270F"
+    }
+  },
+  "known_limitations": [
+    "Small authored set; narrow tool and language coverage.",
+    "Model output is always schema-validated and policy-gated; dataset scores do not establish safety."
+  ]
+}

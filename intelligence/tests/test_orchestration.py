@@ -118,8 +118,12 @@ class TestPKIntelligenceOrchestrator:
         assert res.tool_name == "delete_path"
         assert "requires explicit user confirmation" in res.response_text
 
-    def test_consequential_tool_with_approval(self):
-        res = self.orchestrator.process_query("delete /tmp/pkos_user/file_to_delete.txt", user_approved=True)
+    def test_consequential_tool_with_approval(self, monkeypatch):
+        monkeypatch.setattr(
+            "intelligence.src.tools._call_desktop_session",
+            lambda *_args, **_kwargs: ({"path": "/home/pkos/file_to_delete.txt", "status": "removed"}, None),
+        )
+        res = self.orchestrator.process_query("delete /home/pkos/file_to_delete.txt", user_approved=True)
         assert res.ok is True
         assert res.decision_type == DecisionType.TOOL_EXECUTION
         assert res.tool_result.get("status") == "removed"

@@ -140,6 +140,26 @@ class PKIntelligenceOrchestrator:
                 latency_ms=latency,
             )
 
+        if self.planner.model_planner is not None and plan_status in {
+            "MODEL_UNAVAILABLE", "UNSUPPORTED", "AMBIGUOUS"
+        }:
+            self.context.record_query(cleaned, intent=plan_status.lower(), success=False)
+            message = planned.get("explanation") or "Please clarify the request."
+            return OrchestrationResponse(
+                ok=False,
+                decision_type=DecisionType.UNSUPPORTED if plan_status == "UNSUPPORTED" else DecisionType.ERROR,
+                response_text=message,
+                model_used="local-trained-model",
+                error=plan_status.lower(),
+                latency_ms=(time.perf_counter() - t0) * 1000,
+            )
+
+        planned_actions = planned.get("actions") or []
+        if len(planned_actions) > 1:
+            return self._execute_action_sequence(
+                cleaned, planned_actions, user_approved, session_id, t0
+            )
+
         # Step 4: Tool Execution Path (if unambiguous tool intent identified)
         tool_name = planned.get("tool_name")
         if tool_name and plan_status != "AMBIGUOUS":
@@ -193,7 +213,7 @@ class PKIntelligenceOrchestrator:
                     tool_name=tool_name,
                     tool_params=params,
                     tool_result=output_dict,
-                    model_used=self.inference.get_metadata().name,
+                    model_used=self._model_name(),
                     latency_ms=latency,
                     context_augmented=True,
                 )
@@ -258,6 +278,78 @@ class PKIntelligenceOrchestrator:
                 latency_ms=latency,
             )
 
+    def _execute_action_sequence(
+        self, query: str, actions: list[dict[str, Any]], user_approved: bool,
+        session_id: str, started: float,
+    ) -> OrchestrationResponse:
+        """Preview gated multi-step plans before running any step, then execute in order."""
+        tools: list[tuple[ToolInterface, dict[str, Any]]] = []
+        for action in actions:
+            name = action.get("tool_name")
+            params = action.get("parameters")
+            tool = self.tools.get(name) if isinstance(name, str) else None
+            if tool is None or not isinstance(params, dict):
+                return OrchestrationResponse(False, DecisionType.ERROR,
+                    "The local model proposed an invalid tool plan; no actions were run.",
+                    error="invalid_plan", latency_ms=(time.perf_counter() - started) * 1000)
+            tools.append((tool, params))
+
+        gated = next(((tool, params) for tool, params in tools
+                      if tool.capability.value in {"system_config", "consequential"}), None)
+        if gated and not user_approved:
+            tool, params = gated
+            try:
+                self.ledger.authorize_and_execute(
+                    session_id=session_id, tool_name=tool.name, capability=tool.capability,
+                    params=params, execute_fn=tool.execute, user_approval_granted=False)
+            except ConsequentialApprovalRequired:
+                preview = "\n".join(
+                    f"{index + 1}. {tool.name}: {params}" for index, (tool, params) in enumerate(tools)
+                )
+                return OrchestrationResponse(
+                    False, DecisionType.CONFIRMATION_REQUIRED,
+                    "This multi-step request includes a protected change. Review every step:\n" + preview,
+                    tool_name=tool.name, tool_params=params, requires_approval=True,
+                    error="approval_required", latency_ms=(time.perf_counter() - started) * 1000)
+
+        completed: list[dict[str, Any]] = []
+        for tool, params in tools:
+            try:
+                result = self.ledger.authorize_and_execute(
+                    session_id=session_id, tool_name=tool.name, capability=tool.capability,
+                    params=params, execute_fn=tool.execute, user_approval_granted=user_approved)
+            except Exception as exc:
+                self.context.record_query(query, intent=tool.name, success=False)
+                return OrchestrationResponse(
+                    False, DecisionType.ERROR,
+                    f"Plan stopped at {tool.name}; earlier steps may have completed. Error: {exc}",
+                    tool_name=tool.name, tool_params=params,
+                    tool_result={"completed": completed, "failed_step": tool.name},
+                    error="plan_step_failed", latency_ms=(time.perf_counter() - started) * 1000)
+            if not result.success:
+                completed.append({"tool": tool.name, "success": False, "error": result.error})
+                return OrchestrationResponse(
+                    False, DecisionType.ERROR,
+                    f"Plan stopped because {tool.name} failed: {result.error}",
+                    tool_name=tool.name, tool_params=params,
+                    tool_result={"completed": completed}, error="plan_step_failed",
+                    latency_ms=(time.perf_counter() - started) * 1000)
+            output = result.output if isinstance(result.output, dict) else {"output": result.output}
+            completed.append({"tool": tool.name, "success": True, "output": output})
+
+        self.context.record_query(query, intent="multi_step_plan", success=True)
+        formatted = [self._format_tool_response(tool.name, params, output)
+                     for (tool, params), item in zip(tools, completed)
+                     for output in [item.get("output", {})]]
+        return OrchestrationResponse(
+            True, DecisionType.TOOL_EXECUTION, "\n\n".join(formatted),
+            tool_name="multi_step_plan", tool_params={"steps": [item["tool"] for item in completed]},
+            tool_result={"steps": completed}, model_used=self._model_name(),
+            latency_ms=(time.perf_counter() - started) * 1000, context_augmented=True)
+
+    def _model_name(self) -> str:
+        return getattr(self.planner.model_planner, "name", self.inference.get_metadata().name)
+
     def _format_tool_response(
         self,
         tool_name: str,
@@ -316,6 +408,29 @@ class PKIntelligenceOrchestrator:
             if status == "started" and output.get("pid"):
                 return f"Application '{app}' started with PID {output['pid']}."
             return f"Application '{app}' reported status: {status or 'unknown'}."
+
+        elif tool_name == "search_files":
+            matches = output.get("matches", [])
+            if not matches:
+                return f"No files matching '{params.get('query', '')}' were found in '{output.get('root', '')}'."
+            suffix = " (results limited)" if output.get("truncated") else ""
+            return f"Found {len(matches)} matching file(s){suffix}:\n" + "\n".join(matches[:20])
+
+        elif tool_name == "get_network_status":
+            devices = output.get("manager_devices", [])
+            if not devices:
+                return str(output.get("message") or "Network state is unavailable.")
+            return "Network state:\n" + "\n".join(
+                f"- {item.get('name', 'device')}: {item.get('state', 'unknown')} "
+                f"({item.get('connection', item.get('type', 'connection unknown'))})"
+                for item in devices if isinstance(item, dict)
+            )
+
+        elif tool_name == "close_application":
+            return f"Closed '{params.get('app_id', 'application')}' window (backend confirmed it disappeared)."
+
+        elif tool_name == "create_user_path":
+            return f"Created {params.get('operation', 'item')} at '{output.get('path', params.get('path', ''))}'."
 
         elif tool_name == "delete_path":
             path = output.get("deleted_path", params.get("target_path", ""))

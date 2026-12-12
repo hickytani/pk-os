@@ -23,8 +23,9 @@ class IntentPlanner:
         r"eval\("
     ]
 
-    def __init__(self, tool_registry):
+    def __init__(self, tool_registry, model_planner=None):
         self.tool_registry = tool_registry
+        self.model_planner = model_planner
 
     def parse_query(self, query: str) -> Dict[str, Any]:
         """
@@ -48,6 +49,30 @@ class IntentPlanner:
                     "parameters": None,
                     "explanation": f"Security violation: Query contains forbidden pattern matching '{pat}'"
                 }
+
+        # When configured, a locally loaded trained model performs NL
+        # interpretation. Model text is treated as untrusted JSON and every
+        # action is validated against the live registry before policy runs.
+        if self.model_planner is not None:
+            try:
+                plan = self.model_planner.plan(cleaned, self.tool_registry)
+            except Exception as exc:
+                return {"status": "MODEL_UNAVAILABLE", "tool_name": None, "parameters": None,
+                        "explanation": f"Local model planning failed safely: {type(exc).__name__}"}
+            if plan.status == "plan":
+                actions = [{"tool_name": action.tool, "parameters": action.arguments}
+                           for action in plan.actions]
+                return {"status": "VALID", "tool_name": actions[0]["tool_name"],
+                        "parameters": actions[0]["parameters"], "actions": actions,
+                        "explanation": plan.response}
+            if plan.status == "reject":
+                return {"status": "REJECTED_SECURITY", "tool_name": None, "parameters": None,
+                        "explanation": plan.response or "The request was rejected by the local safety planner."}
+            if plan.status == "unsupported":
+                return {"status": "UNSUPPORTED", "tool_name": None, "parameters": None,
+                        "explanation": plan.response or "This request is not supported by the available tools."}
+            return {"status": "AMBIGUOUS", "tool_name": None, "parameters": None,
+                    "explanation": plan.clarification or plan.response or "Please clarify the request."}
 
         lower = cleaned.lower()
 

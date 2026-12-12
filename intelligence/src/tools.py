@@ -10,9 +10,67 @@ import os
 import platform
 import shutil
 import subprocess
+import json
+import sys
 from pathlib import Path
 
 from .interfaces import ToolInterface, ToolResult, Capability
+
+try:
+    import pwd
+except ImportError:  # Windows-only test hosts do not provide the POSIX account database.
+    pwd = None
+
+
+def _call_desktop_session(operation: str, value: str | None = None,
+                         payload: dict[str, Any] | None = None) -> tuple[dict[str, Any] | None, str | None]:
+    """Invoke one fixed helper as the real desktop UID to reuse its PK broker."""
+    allowed = {"audio-state", "network-state"}
+    if operation in {"set-volume", "set-mic-mute", "create-file", "create-folder", "delete-file"}:
+        if payload is None and value is None:
+            return None, "Missing typed setting value"
+        args = [operation]
+        if payload is None and operation == "set-volume":
+            try:
+                payload = {"value": float(value)}
+            except (TypeError, ValueError):
+                return None, "Volume value is invalid"
+        elif payload is None and operation == "set-mic-mute":
+            if value not in {"true", "false"}:
+                return None, "Microphone mute value is invalid"
+            payload = {"value": value == "true"}
+    elif operation in allowed and value is None:
+        args = [operation]
+    else:
+        return None, "Unsupported desktop session operation"
+    env = os.environ.copy()
+    if os.geteuid() == 0:
+        if pwd is None:
+            return None, "POSIX account switching is unavailable"
+        try:
+            account = pwd.getpwnam("pkos")
+        except KeyError:
+            return None, "Desktop account is unavailable"
+        setpriv = shutil.which("setpriv")
+        if not setpriv:
+            return None, "Privilege dropping utility is unavailable"
+        command = [setpriv, f"--reuid={account.pw_uid}", f"--regid={account.pw_gid}",
+                   "--init-groups", sys.executable, "-m", "intelligence.src.user_session_tool", *args]
+        env.update({"HOME": account.pw_dir, "USER": account.pw_name, "LOGNAME": account.pw_name,
+                    "XDG_RUNTIME_DIR": f"/run/user/{account.pw_uid}"})
+    else:
+        command = [sys.executable, "-m", "intelligence.src.user_session_tool", *args]
+        env.setdefault("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, timeout=4.0,
+                                check=False, env=env, input=json.dumps(payload or {}))
+        payload = json.loads(result.stdout) if result.stdout else {}
+        if result.returncode or not payload.get("ok"):
+            return None, "Desktop service failed: " + str(payload.get("error") or "unavailable")
+        data = payload.get("result")
+        return (data, None) if isinstance(data, dict) else (None, "Desktop service returned invalid state")
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None, "Desktop service is unavailable or timed out"
 
 
 def _find_sway_socket(
@@ -41,7 +99,9 @@ class LaunchApplicationTool(ToolInterface):
         "browser": "pk-browser",
         "settings": "pk-settings",
         "files": "pk-files",
-        "editor": "pk-editor"
+        "editor": "pk-text-editor",
+        "monitor": "pk-system-monitor",
+        "store": "pk-store",
     }
 
     @property
@@ -93,21 +153,21 @@ class LaunchApplicationTool(ToolInterface):
         # The intelligence daemon is a system service and does not inherit the
         # Wayland session environment. Ask Sway to launch GUI applications so
         # they inherit the compositor's display and runtime variables.
-        if app_id == "terminal":
+        if app_id in self.ALLOWED_APPS:
             sway_socket = _find_sway_socket()
             swaymsg = shutil.which("swaymsg")
             if not sway_socket:
                 return ToolResult(
                     success=False,
                     output={"launched": app_id, "status": "session_unavailable"},
-                    error="Application 'terminal' cannot be launched: no active Sway session was found.",
+                    error=f"Application '{app_id}' cannot be launched: no active Sway session was found.",
                     execution_time_ms=(time.perf_counter() - start_time) * 1000,
                 )
             if not swaymsg:
                 return ToolResult(
                     success=False,
                     output={"launched": app_id, "status": "backend_unavailable"},
-                    error="Application 'terminal' cannot be launched: swaymsg is not installed.",
+                    error=f"Application '{app_id}' cannot be launched: swaymsg is not installed.",
                     execution_time_ms=(time.perf_counter() - start_time) * 1000,
                 )
             try:
@@ -186,6 +246,88 @@ class LaunchApplicationTool(ToolInterface):
             },
             execution_time_ms=(time.perf_counter() - start_time) * 1000,
         )
+
+
+class CloseApplicationTool(ToolInterface):
+    APP_IDS = {"files": "org.pkos.Files", "settings": "org.pkos.Settings",
+               "monitor": "org.pkos.SystemMonitor", "store": "org.pkos.Store",
+               "assistant": "com.pkos.desktop.assistant"}
+
+    @property
+    def name(self) -> str:
+        return "close_application"
+
+    @property
+    def description(self) -> str:
+        return "Closes the focused matching PK application window after explicit confirmation."
+
+    @property
+    def capability(self) -> Capability:
+        return Capability.CONSEQUENTIAL
+
+    @property
+    def parameter_schema(self) -> Dict[str, Any]:
+        return {"type": "object", "properties": {
+            "app_id": {"type": "string", "enum": list(self.APP_IDS)}},
+            "required": ["app_id"], "additionalProperties": False}
+
+    def execute(self, params: Dict[str, Any]) -> ToolResult:
+        started = time.perf_counter()
+        app_id = params.get("app_id")
+        if app_id not in self.APP_IDS:
+            return ToolResult(False, None, "Application is not in the close allowlist",
+                              (time.perf_counter() - started) * 1000)
+        socket_path = _find_sway_socket()
+        swaymsg = shutil.which("swaymsg")
+        if not socket_path or not swaymsg:
+            return ToolResult(False, None, "Sway window-management service is unavailable",
+                              (time.perf_counter() - started) * 1000)
+        try:
+            tree_result = subprocess.run([swaymsg, "-s", socket_path, "-r", "-t", "get_tree"],
+                                         capture_output=True, text=True, timeout=2, check=False)
+            tree = json.loads(tree_result.stdout) if tree_result.returncode == 0 else {}
+            candidates = []
+            def visit(node):
+                if node.get("app_id") == self.APP_IDS[app_id] and type(node.get("id")) is int:
+                    candidates.append(node)
+                for child in node.get("nodes", []) + node.get("floating_nodes", []):
+                    visit(child)
+            visit(tree)
+            focused = next((node for node in candidates if node.get("focused")), None)
+            target = focused or (candidates[0] if candidates else None)
+            if target is None:
+                return ToolResult(False, None, f"No running {app_id} window was found",
+                                  (time.perf_counter() - started) * 1000)
+            container_id = target["id"]
+            closed = subprocess.run([swaymsg, "-s", socket_path, "-r", f"[con_id={container_id}] kill"],
+                                    capture_output=True, text=True, timeout=2, check=False)
+            responses = json.loads(closed.stdout) if closed.stdout.strip() else []
+            if closed.returncode or not responses or not all(item.get("success") for item in responses):
+                return ToolResult(False, None, "Sway did not accept the close request",
+                                  (time.perf_counter() - started) * 1000)
+            deadline = time.monotonic() + 1.5
+            while time.monotonic() < deadline:
+                verify = subprocess.run([swaymsg, "-s", socket_path, "-r", "-t", "get_tree"],
+                                        capture_output=True, text=True, timeout=2, check=False)
+                if verify.returncode == 0 and container_id not in {
+                    item.get("id") for item in _walk_sway(json.loads(verify.stdout))
+                }:
+                    return ToolResult(True, {"app_id": app_id, "container_id": container_id,
+                                             "status": "closed"},
+                                      execution_time_ms=(time.perf_counter() - started) * 1000)
+                time.sleep(0.1)
+            return ToolResult(False, {"app_id": app_id, "container_id": container_id,
+                                      "status": "close_pending"}, "Window remained open after the close request",
+                              (time.perf_counter() - started) * 1000)
+        except (OSError, subprocess.SubprocessError, ValueError, TypeError):
+            return ToolResult(False, None, "Sway could not verify or close the requested window",
+                              (time.perf_counter() - started) * 1000)
+
+
+def _walk_sway(node):
+    yield node
+    for child in node.get("nodes", []) + node.get("floating_nodes", []):
+        yield from _walk_sway(child)
 
 
 class GetSystemStatusTool(ToolInterface):
@@ -284,10 +426,102 @@ class GetSystemStatusTool(ToolInterface):
         )
 
 
+class GetNetworkStatusTool(ToolInterface):
+    @property
+    def name(self) -> str:
+        return "get_network_status"
+
+    @property
+    def description(self) -> str:
+        return "Reads current wired and wireless connection state from the PK desktop service."
+
+    @property
+    def capability(self) -> Capability:
+        return Capability.READ_ONLY
+
+    @property
+    def parameter_schema(self) -> Dict[str, Any]:
+        return {"type": "object", "properties": {}, "required": [], "additionalProperties": False}
+
+    def execute(self, params: Dict[str, Any]) -> ToolResult:
+        started = time.perf_counter()
+        if params:
+            return ToolResult(False, None, "Network status takes no arguments",
+                              (time.perf_counter() - started) * 1000)
+        state, error = _call_desktop_session("network-state")
+        if error:
+            return ToolResult(False, None, error, (time.perf_counter() - started) * 1000)
+        if not (state or {}).get("available"):
+            return ToolResult(False, state, (state or {}).get("message", "Network service unavailable"),
+                              (time.perf_counter() - started) * 1000)
+        return ToolResult(True, state, execution_time_ms=(time.perf_counter() - started) * 1000)
+
+
+class SearchFilesTool(ToolInterface):
+    """Search a bounded user directory tree by filename fragment."""
+
+    MAX_DEPTH = 4
+    MAX_VISITED = 3000
+    ALLOWED_ROOTS = ("/home/pkos", "/tmp/pkos_user", "/tmp/user_scratch")
+
+    @property
+    def name(self) -> str:
+        return "search_files"
+
+    @property
+    def description(self) -> str:
+        return "Finds filenames containing a search term in an allowed user directory."
+
+    @property
+    def capability(self) -> Capability:
+        return Capability.READ_ONLY
+
+    @property
+    def parameter_schema(self) -> Dict[str, Any]:
+        return {"type": "object", "properties": {
+            "query": {"type": "string"}, "root": {"type": "string"}},
+            "required": ["query", "root"], "additionalProperties": False}
+
+    def execute(self, params: Dict[str, Any]) -> ToolResult:
+        started = time.perf_counter()
+        query, raw_root = params.get("query"), params.get("root")
+        if not isinstance(query, str) or not 1 <= len(query.strip()) <= 80:
+            return ToolResult(False, None, "Search text must contain 1 to 80 characters",
+                              (time.perf_counter() - started) * 1000)
+        if not isinstance(raw_root, str) or ".." in Path(raw_root).parts:
+            return ToolResult(False, None, "Search root is invalid", (time.perf_counter() - started) * 1000)
+        root = Path(raw_root).resolve()
+        permitted = any(root == Path(item).resolve() for item in self.ALLOWED_ROOTS)
+        if not permitted or not root.is_dir():
+            return ToolResult(False, None, "Search root is unavailable or outside permitted locations",
+                              (time.perf_counter() - started) * 1000)
+        matches: list[str] = []
+        visited = 0
+        for current, dirs, files in os.walk(root, followlinks=False):
+            depth = len(Path(current).relative_to(root).parts)
+            dirs[:] = [name for name in dirs if not name.startswith(".") and depth < self.MAX_DEPTH
+                       and not (Path(current) / name).is_symlink()]
+            for name in files:
+                visited += 1
+                if visited > self.MAX_VISITED:
+                    break
+                path = Path(current) / name
+                if query.casefold() in name.casefold() and not path.is_symlink():
+                    matches.append(str(path))
+                    if len(matches) == 50:
+                        break
+            if visited > self.MAX_VISITED or len(matches) == 50:
+                break
+        return ToolResult(True, {"root": str(root), "query": query, "matches": matches,
+                                 "truncated": visited > self.MAX_VISITED or len(matches) == 50},
+                          execution_time_ms=(time.perf_counter() - started) * 1000)
+
+
 class AdjustSettingTool(ToolInterface):
     ALLOWED_SETTINGS = {
         "display.brightness": (0, 100),
         "audio.volume": (0, 100),
+        "audio.microphone_muted": (True, False),
         "system.dark_mode": (True, False),
         "voice.wake_word_enabled": (True, False)
     }
@@ -331,6 +565,30 @@ class AdjustSettingTool(ToolInterface):
                 error=f"Disallowed setting key: '{key}'",
                 execution_time_ms=(time.perf_counter() - start_time) * 1000
             )
+
+        if key == "audio.volume":
+            if isinstance(val, bool) or not isinstance(val, int) or not 0 <= val <= 100:
+                return ToolResult(False, None, "Volume must be an integer from 0 to 100",
+                                  (time.perf_counter() - start_time) * 1000)
+            state, error = _call_desktop_session("set-volume", payload={"value": val / 100})
+            if error:
+                return ToolResult(False, {"key": key, "requested_value": val}, error,
+                                  (time.perf_counter() - start_time) * 1000)
+            return ToolResult(True, {"key": key, "requested_value": val,
+                                     "backend": (state or {}).get("volume"), "status": "verified"},
+                              execution_time_ms=(time.perf_counter() - start_time) * 1000)
+
+        if key == "audio.microphone_muted":
+            if not isinstance(val, bool):
+                return ToolResult(False, None, "Microphone mute state must be boolean",
+                                  (time.perf_counter() - start_time) * 1000)
+            state, error = _call_desktop_session("set-mic-mute", payload={"value": val})
+            if error:
+                return ToolResult(False, {"key": key, "requested_value": val}, error,
+                                  (time.perf_counter() - start_time) * 1000)
+            return ToolResult(True, {"key": key, "value": (state or {}).get("microphone_muted"),
+                                     "status": "verified"},
+                              execution_time_ms=(time.perf_counter() - start_time) * 1000)
 
         return ToolResult(
             success=False,
@@ -412,9 +670,16 @@ class DeletePathTool(ToolInterface):
                 execution_time_ms=(time.perf_counter() - start_time) * 1000
             )
 
-        # 2. Enforce sandbox: must reside within /home/ or /tmp/pkos_user/ or a dedicated user directory
-        allowed_sandboxes = ("/home/", "/tmp/pkos_user/", "/tmp/user_scratch/")
-        is_sandboxed = any(posix_norm.startswith(s) for s in allowed_sandboxes) or "/temp/" in posix_norm.lower()
+        # Disallow deleting the root of the desktop user's home.
+        parts = [p for p in posix_norm.split("/") if p]
+        if posix_norm == "/home/pkos" or (posix_norm.startswith("/home/") and len(parts) <= 2):
+            return ToolResult(False, None, f"Refusing to delete user home root: '{raw_target}'",
+                              (time.perf_counter() - start_time) * 1000)
+
+        # 2. Enforce the one desktop user's home. The actual unlink is performed
+        # by the desktop UID helper and only accepts regular non-symlink files.
+        allowed_sandboxes = ("/home/pkos/",)
+        is_sandboxed = any(posix_norm.startswith(s) for s in allowed_sandboxes)
         if not is_sandboxed:
             return ToolResult(
                 success=False,
@@ -423,21 +688,54 @@ class DeletePathTool(ToolInterface):
                 execution_time_ms=(time.perf_counter() - start_time) * 1000
             )
 
-        # 3. Disallow deleting the root of the sandbox itself (e.g. /home/user itself)
-        parts = [p for p in posix_norm.split("/") if p]
-        if posix_norm.startswith("/home/") and len(parts) <= 2:
-            return ToolResult(
-                success=False,
-                output=None,
-                error=f"Refusing to delete user home root: '{raw_target}'",
-                execution_time_ms=(time.perf_counter() - start_time) * 1000
-            )
+        output, error = _call_desktop_session("delete-file", payload={"path": raw_target})
+        if error:
+            return ToolResult(False, None, error,
+                              (time.perf_counter() - start_time) * 1000)
+        return ToolResult(True, {"deleted_path": (output or {}).get("path"), "status": "removed"},
+                          execution_time_ms=(time.perf_counter() - start_time) * 1000)
 
-        return ToolResult(
-            success=True,
-            output={"deleted_path": normalized, "status": "removed"},
-            execution_time_ms=(time.perf_counter() - start_time) * 1000
-        )
+
+class CreateUserPathTool(ToolInterface):
+    """Create one new private file or directory in the logged-in PK home."""
+
+    @property
+    def name(self) -> str:
+        return "create_user_path"
+
+    @property
+    def description(self) -> str:
+        return "Creates a new file or folder under /home/pkos after explicit confirmation."
+
+    @property
+    def capability(self) -> Capability:
+        return Capability.SYSTEM_CONFIG
+
+    @property
+    def parameter_schema(self) -> Dict[str, Any]:
+        return {"type": "object", "properties": {
+            "operation": {"type": "string", "enum": ["file", "folder"]},
+            "path": {"type": "string"},
+            "content": {"type": "string"}}, "required": ["operation", "path"],
+            "additionalProperties": False}
+
+    def execute(self, params: Dict[str, Any]) -> ToolResult:
+        started = time.perf_counter()
+        operation, path, content = params.get("operation"), params.get("path"), params.get("content", "")
+        if operation not in {"file", "folder"} or not isinstance(path, str) or not path:
+            return ToolResult(False, None, "Create request is invalid", (time.perf_counter() - started) * 1000)
+        if operation == "file" and (not isinstance(content, str) or len(content.encode("utf-8")) > 16384):
+            return ToolResult(False, None, "File content must be text under 16 KiB",
+                              (time.perf_counter() - started) * 1000)
+        if operation == "folder" and "content" in params:
+            return ToolResult(False, None, "Folder creation does not accept file content",
+                              (time.perf_counter() - started) * 1000)
+        helper_operation = "create-file" if operation == "file" else "create-folder"
+        helper_payload = {"path": path, "content": content} if operation == "file" else {"path": path}
+        output, error = _call_desktop_session(helper_operation, payload=helper_payload)
+        if error:
+            return ToolResult(False, {"path": path}, error, (time.perf_counter() - started) * 1000)
+        return ToolResult(True, output, execution_time_ms=(time.perf_counter() - started) * 1000)
 
 
 class ListDirectoryTool(ToolInterface):
@@ -600,8 +898,12 @@ class ToolRegistry:
     def __init__(self):
         self._tools: Dict[str, ToolInterface] = {}
         self.register(LaunchApplicationTool())
+        self.register(CloseApplicationTool())
         self.register(GetSystemStatusTool())
+        self.register(GetNetworkStatusTool())
+        self.register(SearchFilesTool())
         self.register(AdjustSettingTool())
+        self.register(CreateUserPathTool())
         self.register(DeletePathTool())
         self.register(ListDirectoryTool())
 

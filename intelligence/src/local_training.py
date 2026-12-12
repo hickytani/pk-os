@@ -15,7 +15,9 @@ from typing import Dict, List, Tuple
 
 DEFAULT_DATASET = Path(__file__).resolve().parents[1] / "data" / "v2" / "assistant-sft.jsonl"
 DEFAULT_MANIFEST = DEFAULT_DATASET.with_name("manifest.json")
+DEFAULT_PLANNING_DATASET = Path(__file__).resolve().parents[1] / "data" / "v3" / "assistant-sft.jsonl"
 GIB = 1024 ** 3
+MIB = 1024 ** 2
 MIN_TRAINING_EXAMPLES = 50
 
 
@@ -126,6 +128,50 @@ def validate_dataset_bundle(manifest_path: Path = DEFAULT_MANIFEST) -> Dict[str,
     }
 
 
+def validate_planning_bundle(manifest_path: Path | None = None) -> Dict[str, object]:
+    """Validate task-specific plan records, provenance, checksums and split isolation."""
+    path = manifest_path or DEFAULT_PLANNING_DATASET.with_name("manifest.json")
+    try:
+        manifest = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ValueError(f"Cannot read planning dataset manifest '{path}': {exc}") from exc
+    if not isinstance(manifest, dict) or manifest.get("schema_version") != "3.0.0":
+        raise ValueError("Planning dataset manifest schema_version must be '3.0.0'")
+    provenance = manifest.get("provenance", {})
+    if not isinstance(provenance, dict) or not provenance.get("source") or not provenance.get("license"):
+        raise ValueError("Planning dataset must declare authored source and license")
+    records: dict[str, list[dict[str, str]]] = {}
+    files = manifest.get("files", {})
+    for filename, role in (("assistant-sft.jsonl", "training_source"),
+                           ("assistant-eval.jsonl", "held_out_test")):
+        metadata = files.get(filename, {})
+        if metadata.get("role") != role:
+            raise ValueError(f"Invalid role for {filename}")
+        data = (path.parent / filename).read_bytes()
+        if hashlib.sha256(data).hexdigest().upper() != str(metadata.get("sha256", "")).upper():
+            raise ValueError(f"Checksum mismatch for {filename}")
+        loaded = load_examples(path.parent / filename)
+        if len(loaded) != metadata.get("examples"):
+            raise ValueError(f"Example count mismatch for {filename}")
+        for line_number, line in enumerate(data.decode("utf-8").splitlines(), 1):
+            record = json.loads(line)
+            try:
+                plan = json.loads(record["response"])
+            except (KeyError, json.JSONDecodeError) as exc:
+                raise ValueError(f"{filename}:{line_number}: response must be a JSON plan") from exc
+            if (not isinstance(plan, dict) or plan.get("status") not in {"plan", "clarify", "unsupported", "reject"}
+                    or not isinstance(plan.get("actions"), list)):
+                raise ValueError(f"{filename}:{line_number}: invalid plan response schema")
+        records[filename] = loaded
+    training = {_normalize_prompt(row["prompt"]) for row in records["assistant-sft.jsonl"]}
+    held_out = {_normalize_prompt(row["prompt"]) for row in records["assistant-eval.jsonl"]}
+    if training & held_out:
+        raise ValueError("Planning prompts overlap between training and held-out sets")
+    return {"schema_version": "3.0.0", "training_examples": len(records["assistant-sft.jsonl"]),
+            "held_out_examples": len(records["assistant-eval.jsonl"]), "checksums_valid": True,
+            "prompt_overlap": 0, "license": provenance["license"]}
+
+
 def _normalize_prompt(prompt: str) -> str:
     """Normalize equivalent prompt text for split-leakage detection."""
     return " ".join(unicodedata.normalize("NFC", prompt).casefold().split())
@@ -167,7 +213,9 @@ def assess_training_readiness(
     if available_ram_bytes is None:
         reasons.append("available system RAM could not be measured")
     else:
-        required_ram = max(4 * GIB, model_size_bytes * 2)
+        # A frozen 135M model with small LoRA adapters and short sequences can
+        # fit below 1 GiB available RAM; higher-level launchers add headroom.
+        required_ram = max(768 * MIB, model_size_bytes * 3)
         if available_ram_bytes < required_ram:
             reasons.append(
                 f"available RAM is below the conservative {required_ram // (1024 ** 2)} MiB minimum"
@@ -266,7 +314,7 @@ def training_preflight(model_path: Path, output_dir: Path, dataset_examples: int
         free_disk = shutil.disk_usage(probe_dir).free
     except OSError:
         free_disk = None
-    dependencies = ("torch", "transformers", "datasets", "peft")
+    dependencies = ("torch", "transformers", "peft")
     missing = [name for name in dependencies if importlib.util.find_spec(name) is None]
     report = assess_training_readiness(
         dataset_examples=dataset_examples,

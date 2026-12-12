@@ -69,6 +69,7 @@ from intelligence.src.tools import (  # noqa: E402
 from intelligence.src.security import SecurityLedger, ConsequentialApprovalRequired  # noqa: E402
 from intelligence.src.context import ContextEngine  # noqa: E402
 from intelligence.src.inference import DeterministicAssistantProvider  # noqa: E402
+from intelligence.src.planning import TransformersLocalPlanner  # noqa: E402
 from intelligence.src.orchestration import PKIntelligenceOrchestrator, DecisionType  # noqa: E402
 
 # ---------------------------------------------------------------------------
@@ -77,6 +78,16 @@ from intelligence.src.orchestration import PKIntelligenceOrchestrator, DecisionT
 SOCKET_DIR = Path("/run/pk-intelligenced")
 SOCKET_PATH = SOCKET_DIR / "control.sock"
 MAX_MSG_BYTES = 64 * 1024  # 64 KiB maximum request payload
+
+
+class _UnavailableModelPlanner:
+    """Fail-closed planner used until a local base and trained adapter exist."""
+
+    def __init__(self, reason: str) -> None:
+        self.reason = reason
+
+    def plan(self, _request: str, _registry: Any):
+        raise RuntimeError(f"trained local model unavailable ({self.reason})")
 
 
 # ---------------------------------------------------------------------------
@@ -92,7 +103,17 @@ class PkIntelligenceDaemon:
         self._running = False
         self._start_time = time.time()
         self._registry = ToolRegistry()
-        self._planner = IntentPlanner(self._registry)
+        base_model = os.environ.get("PK_ASSISTANT_BASE_MODEL", "/var/lib/pk-os/models/SmolLM2-135M")
+        adapter = os.environ.get("PK_ASSISTANT_ADAPTER", "/var/lib/pk-os/models/hey-pk-planner")
+        try:
+            self._model_planner = TransformersLocalPlanner(base_model, adapter)
+            logger.info("Loaded local assistant base and trained adapter from configured paths")
+        except Exception as exc:
+            # Production IPC must fail closed; phrase matching is retained only
+            # for explicit legacy/test construction of IntentPlanner.
+            self._model_planner = _UnavailableModelPlanner(type(exc).__name__)
+            logger.warning("Local trained assistant unavailable (%s)", type(exc).__name__)
+        self._planner = IntentPlanner(self._registry, model_planner=self._model_planner)
         self._ledger = SecurityLedger()
         self._tools = {
             "launch_application": self._registry.get("launch_application"),

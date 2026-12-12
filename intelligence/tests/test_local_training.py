@@ -18,6 +18,7 @@ from intelligence.src.local_training import (
     split_examples,
     validate_dataset_bundle,
     assess_training_readiness,
+    validate_planning_bundle,
 )
 from intelligence.scripts.evaluate_local import _token_f1
 
@@ -57,6 +58,13 @@ def _write_dataset_bundle(root: Path, training_prompts, held_out_prompts) -> Pat
 
 
 class TestLocalTrainingData(unittest.TestCase):
+    def test_task_specific_planning_dataset_is_valid_and_nonoverlapping(self):
+        report = validate_planning_bundle()
+        self.assertEqual(report["training_examples"], 90)
+        self.assertEqual(report["held_out_examples"], 48)
+        self.assertEqual(report["prompt_overlap"], 0)
+        self.assertTrue(report["checksums_valid"])
+
     def test_versioned_dataset_is_valid_and_splittable(self):
         examples = load_examples(DEFAULT_DATASET)
         self.assertGreaterEqual(len(examples), 50)
@@ -139,7 +147,7 @@ class TestLocalTrainingData(unittest.TestCase):
         )
         self.assertFalse(report["ready"])
         self.assertEqual(report["selected_device"], "blocked")
-        self.assertEqual(len(report["reasons"]), 4)
+        self.assertEqual(len(report["reasons"]), 3)
 
     def test_training_preflight_accepts_measured_sufficient_cpu_resources(self):
         report = assess_training_readiness(
