@@ -12,7 +12,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from shell.src.services.client import PKServiceClient, ServiceUnavailable
-from shell.src.services.daemon import PKServiceServer, RequestError, dispatch
+from shell.src.services.daemon import PKServiceServer, RequestError, _block_devices, _removable_partition, dispatch
 from shell.src.services.session import ensure_broker, stop_broker
 from shell.src.ui.native_services import ServiceError
 
@@ -49,6 +49,35 @@ class TestServiceDispatcher(unittest.TestCase):
         with self.assertRaisesRegex(RequestError, "parameters"):
             dispatch("power.action", {"action": "poweroff", "command": "id"})
 
+    def test_account_enumeration_excludes_system_users_and_never_returns_authentication_fields(self):
+        import pwd
+        import grp
+        entries = [
+            pwd.struct_passwd(("root", "x", 0, 0, "root", "/root", "/bin/bash")),
+            pwd.struct_passwd(("pkos", "x", 1000, 1000, "PK OS", "/home/pkos", "/bin/bash")),
+            pwd.struct_passwd(("daemon", "x", 1, 1, "daemon", "/usr/sbin", "/usr/sbin/nologin")),
+        ]
+        with patch("shell.src.services.daemon.pwd.getpwall", return_value=entries), \
+             patch("shell.src.services.daemon.grp.getgrall", return_value=[
+                 grp.struct_group(("desktop", "x", 1000, ["pkos"]))
+             ]):
+            users = dispatch("user.enumerate", {})
+        self.assertEqual([user["username"] for user in users], ["pkos"])
+        self.assertIn("desktop", users[0]["groups"])
+        self.assertFalse(any("password" in key or "hash" in key for key in users[0]))
+
+    def test_session_enumeration_filters_other_uids_and_uses_fixed_loginctl_arguments(self):
+        current_uid = os.getuid()
+        output = f"2 {current_uid} current seat0 tty1\n3 {current_uid + 1} other seat0 tty2\nmalformed output\n"
+        with patch("shell.src.services.daemon.shutil_which", return_value="/usr/bin/loginctl"), \
+             patch("shell.src.services.daemon.run_backend",
+                   return_value=subprocess.CompletedProcess([], 0, output, "")) as backend:
+            result = dispatch("user.sessions", {})
+        self.assertTrue(result["available"])
+        self.assertEqual(result["sessions"], [{"session_id": "2", "uid": current_uid,
+                                                "username": "current", "seat": "seat0", "tty": "tty1"}])
+        backend.assert_called_once_with(["/usr/bin/loginctl", "list-sessions", "--no-legend", "--no-pager"], timeout=2.0)
+
     def test_removable_storage_requires_known_usb_partition_and_uuid(self):
         with self.assertRaisesRegex(RequestError, "UUID"):
             dispatch("storage.mount", {"uuid": "../../etc"})
@@ -69,6 +98,28 @@ class TestServiceDispatcher(unittest.TestCase):
             with self.assertRaisesRegex(ServiceError, "system filesystem"):
                 dispatch("storage.unmount", {"uuid": "abcd-1234"})
         backend.assert_called_once()
+
+    def test_usb_storage_can_be_identified_from_udev_when_lsblk_flags_are_missing(self):
+        payload = json.dumps({"blockdevices": [{
+            "name": "sda", "path": "/dev/sda", "type": "disk", "rm": False,
+            "tran": None, "children": [{"name": "sda1", "path": "/dev/sda1", "type": "part",
+                "rm": False, "tran": None, "uuid": "abcd-1234", "mountpoints": []}]
+        }]})
+        def command(argv, timeout=3.0):
+            if argv[0] == "lsblk":
+                return subprocess.CompletedProcess(argv, 0, payload, "")
+            return subprocess.CompletedProcess(argv, 0,
+                "ID_USB_DRIVER=usb-storage\nID_USB_TYPE=disk\n", "")
+        def which(name):
+            return "/usr/bin/lsblk" if name == "lsblk" else "/usr/bin/udevadm" if name == "udevadm" else None
+        with patch("shell.src.services.daemon.shutil_which", side_effect=which), \
+             patch("shell.src.services.daemon.run_backend", side_effect=command):
+            rows, error = _block_devices()
+            partition = _removable_partition("abcd-1234")
+        self.assertIsNone(error)
+        self.assertTrue(rows[0]["usb"])
+        self.assertTrue(rows[1]["removable"])
+        self.assertEqual(partition["path"], "/dev/sda1")
 
 
 class TestServiceSocket(unittest.TestCase):
@@ -137,6 +188,13 @@ class TestServiceSocket(unittest.TestCase):
             short_client = PKServiceClient(self.socket_path, timeout=0.03)
             with self.assertRaisesRegex(ServiceUnavailable, "timed out"):
                 short_client.call("health.get")
+
+    def test_internal_failure_redacts_backend_exception_text_from_response_and_logs(self):
+        with self.assertLogs("pk-os-services", level="ERROR") as captured, \
+             patch("shell.src.services.daemon.dispatch", side_effect=RuntimeError("secret-token-must-not-leak")):
+            with self.assertRaisesRegex(ServiceUnavailable, "operation failed"):
+                self.client.call("health.get")
+        self.assertNotIn("secret-token-must-not-leak", "\n".join(captured.output))
 
 
 if __name__ == "__main__":

@@ -23,6 +23,7 @@ xterm
 mako-notifier
 gir1.2-gtklayershell-0.1
 libnotify-bin
+jq
 
 # Wayland protocol libraries
 libwayland-client0

@@ -125,10 +125,31 @@ def _block_devices() -> tuple[list[dict[str, Any]], str | None]:
         return [], result.stderr.strip() or "Block-device inventory failed"
     try:
         rows: list[dict[str, Any]] = []
+        def usb_transport(item: dict[str, Any]) -> bool:
+            if item.get("rm") is True or str(item.get("rm") or "") == "1" \
+                    or str(item.get("tran") or "").lower() == "usb":
+                return True
+            path = item.get("path")
+            if not isinstance(path, str) or not re.fullmatch(r"/dev/[A-Za-z0-9._/-]+", path):
+                return False
+            udevadm = shutil_which("udevadm")
+            if not udevadm:
+                return False
+            result = run_backend([udevadm, "info", "--query=property", "--name", path], timeout=1.5)
+            if result.returncode:
+                return False
+            properties = dict(line.partition("=")[::2] for line in result.stdout.splitlines() if "=" in line)
+            return (properties.get("ID_BUS") == "usb"
+                    or (properties.get("ID_USB_DRIVER") in {"usb-storage", "uas"}
+                        and properties.get("ID_USB_TYPE") == "disk"))
+
         def visit(items):
             for item in items:
-                rows.append({key: item.get(key) for key in
-                             ("name", "path", "type", "rm", "size", "model", "tran", "fstype", "label", "uuid", "mountpoints")})
+                row = {key: item.get(key) for key in
+                       ("name", "path", "type", "rm", "size", "model", "tran", "fstype", "label", "uuid", "mountpoints")}
+                row["usb"] = usb_transport(item)
+                row["removable"] = row["usb"] or item.get("rm") is True or str(item.get("rm") or "") == "1"
+                rows.append(row)
                 visit(item.get("children") or [])
         visit(json.loads(result.stdout).get("blockdevices", []))
         return rows, None
@@ -145,8 +166,7 @@ def _removable_partition(device_uuid: str) -> dict[str, Any]:
     row = next((item for item in devices if str(item.get("uuid") or "").casefold() == device_uuid.casefold()), None)
     if not row or row.get("type") != "part":
         raise ServiceError("The requested UUID is not a known partition")
-    if not (row.get("rm") is True or str(row.get("rm") or "") == "1"
-            or str(row.get("tran") or "").lower() == "usb"):
+    if not row.get("removable"):
         raise ServiceError("Only removable USB partitions may be mounted by PK-OS")
     return row
 
@@ -198,6 +218,46 @@ def dispatch(method: Any, params: Any) -> Any:
                 "home": user.pw_dir, "shell": user.pw_shell, "groups": sorted(set(groups)),
                 "session_id": os.environ.get("XDG_SESSION_ID", "unavailable"),
                 "session_type": os.environ.get("XDG_SESSION_TYPE", "unavailable")}
+    if method == "user.enumerate":
+        _object(params, set())
+        # Read only the public passwd/group databases. Never return shadow data,
+        # password hashes, authentication tokens, or home directory contents.
+        rows = []
+        groups_by_user: dict[str, set[str]] = {}
+        for group in grp.getgrall():
+            for member in group.gr_mem:
+                groups_by_user.setdefault(member, set()).add(group.gr_name)
+        for entry in pwd.getpwall():
+            if entry.pw_uid < 1000 or entry.pw_shell.rsplit("/", 1)[-1] in {"false", "nologin"}:
+                continue
+            try:
+                groups_by_user.setdefault(entry.pw_name, set()).add(grp.getgrgid(entry.pw_gid).gr_name)
+            except KeyError:
+                pass
+            rows.append({"username": entry.pw_name, "uid": entry.pw_uid, "gid": entry.pw_gid,
+                         "home": entry.pw_dir, "shell": entry.pw_shell,
+                         "groups": sorted(groups_by_user.get(entry.pw_name, set()))})
+        return sorted(rows, key=lambda row: (row["uid"], row["username"]))
+    if method == "user.sessions":
+        _object(params, set())
+        loginctl = shutil_which("loginctl")
+        if not loginctl:
+            return {"available": False, "sessions": [], "message": "logind session discovery is unavailable"}
+        result = run_backend([loginctl, "list-sessions", "--no-legend", "--no-pager"], timeout=2.0)
+        if result.returncode:
+            return {"available": False, "sessions": [],
+                    "message": result.stderr.strip() or "logind session discovery failed"}
+        sessions = []
+        for line in result.stdout.splitlines():
+            fields = line.split()
+            if len(fields) < 3 or not fields[0].isalnum() or not fields[1].isdigit():
+                continue
+            if int(fields[1]) != os.getuid():
+                continue
+            sessions.append({"session_id": fields[0], "uid": int(fields[1]),
+                             "username": fields[2], "seat": fields[3] if len(fields) > 3 else "",
+                             "tty": fields[4] if len(fields) > 4 else ""})
+        return {"available": True, "sessions": sessions}
     if method == "system.memory":
         _object(params, set())
         return system.memory()

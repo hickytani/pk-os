@@ -187,6 +187,26 @@ QEMU_ARGS+=(
   "-no-reboot"
 )
 
+# Optional, deliberately constrained USB storage for destructive-operation-safe
+# acceptance. It must be a small regular file under build/output/verification-*.
+if [ -n "${PKOS_DISPOSABLE_USB_IMAGE:-}" ]; then
+  USB_TEST_IMAGE=$(realpath -e -- "${PKOS_DISPOSABLE_USB_IMAGE}")
+  if [[ "${USB_TEST_IMAGE}" != "${REPO_ROOT}"/build/output/verification-* ]] || \
+     [ ! -f "${USB_TEST_IMAGE}" ] || [ "${USB_TEST_IMAGE}" = "$(realpath -e -- "${DISK_IMAGE}")" ]; then
+    echo "ERROR: disposable USB test image must be a separate regular file under build/output/verification-*" >&2
+    exit 1
+  fi
+  USB_TEST_SIZE=$(stat -c%s -- "${USB_TEST_IMAGE}")
+  if [ "${USB_TEST_SIZE}" -le 0 ] || [ "${USB_TEST_SIZE}" -gt 1073741824 ]; then
+    echo "ERROR: disposable USB test image must be between 1 byte and 1 GiB" >&2
+    exit 1
+  fi
+  QEMU_ARGS+=(
+    "-drive" "if=none,id=pkos-disposable-usb,file=${USB_TEST_IMAGE},format=raw,cache=none"
+    "-device" "usb-storage,drive=pkos-disposable-usb"
+  )
+fi
+
 if [ "${TEST_MODE}" = true ] || [ "${SNAPSHOT_MODE}" = true ]; then
   QEMU_ARGS+=("-snapshot")
 fi

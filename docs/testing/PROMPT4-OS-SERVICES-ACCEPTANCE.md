@@ -59,3 +59,8 @@ The skip is `scripts/tests/test_sway_session.py:176`: this host does not have th
 6. Verify renderer/device identification and performance on physical GPU hardware; Pixman QEMU results do not demonstrate acceleration.
 
 Prompt 2 and Prompt 3 retain their independent PARTIAL decisions. Prompt 5 has not started.
+
+
+## Prompt 4.1 continuation
+
+See [PROMPT4-1-SERVICE-COMPLETION-ACCEPTANCE.md](PROMPT4-1-SERVICE-COMPLETION-ACCEPTANCE.md) for the 2026-12-12 exact-image continuation, DND and disposable USB evidence, expanded account/display source work, regression environment block, and remaining Prompt 4 blockers. Prompt 4 remains PARTIAL; Prompt 5 has not started.

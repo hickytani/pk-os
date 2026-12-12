@@ -916,10 +916,16 @@ if GTK_AVAILABLE:
 
         def users() -> None:
             user = services.current_user()
+            accounts = services.account_list()
+            sessions = services.user_sessions()
             section("Users and security",
                     f"Current user: {user.get('username', 'Unavailable')} · UID {user.get('uid', 'Unavailable')}\n"
                     f"Groups: {', '.join(user.get('groups', [])) or 'Unavailable'}\n"
                     "Password authentication and account administration remain with the guest OS; PK Settings does not handle credentials.")
+            names = ", ".join(f"{entry.get('username')} (UID {entry.get('uid')})" for entry in accounts)
+            section("Regular local accounts", names or "No regular local accounts reported")
+            active = ", ".join(str(entry.get("session_id")) for entry in sessions.get("sessions", []))
+            section("Active logind sessions", active or str(sessions.get("message") or "No active user sessions reported"))
 
         def storage() -> None:
             rows = services.storage_state()
@@ -933,7 +939,7 @@ if GTK_AVAILABLE:
                     details = " · ".join(str(device.get(key)) for key in
                                          ("type", "size", "model", "tran", "fstype", "label") if device.get(key))
                     section(str(device.get("name") or "Block device"), details or "Device properties unavailable")
-                    removable = device.get("rm") is True or str(device.get("tran") or "").lower() == "usb"
+                    removable = device.get("removable") is True or device.get("rm") is True or str(device.get("tran") or "").lower() == "usb"
                     device_uuid = device.get("uuid")
                     if removable and device_uuid:
                         mounted = bool(device.get("mountpoints"))

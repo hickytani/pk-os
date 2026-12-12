@@ -51,6 +51,12 @@ class TestQemuRunnerLifecycle(unittest.TestCase):
         self.assertIn('"-nic" "user,model=virtio-net-pci"', RUNNER)
         self.assertNotIn('"-netdev" "bridge', RUNNER)
 
+    def test_disposable_usb_image_is_limited_to_verification_artifacts_and_one_gib(self):
+        self.assertIn("PKOS_DISPOSABLE_USB_IMAGE", RUNNER)
+        self.assertIn('build/output/verification-*', RUNNER)
+        self.assertIn('"-device" "usb-storage,drive=pkos-disposable-usb"', RUNNER)
+        self.assertIn('"${USB_TEST_SIZE}" -gt 1073741824', RUNNER)
+
 
 if __name__ == "__main__":
     unittest.main()

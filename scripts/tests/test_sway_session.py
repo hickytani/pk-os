@@ -101,6 +101,7 @@ class TestSwaySessionPackaging(unittest.TestCase):
         self.assertIn("\nfonts-noto-core\n", manifest)
         self.assertIn("\nfonts-dejavu-core\n", manifest)
         self.assertIn("\nmako-notifier\n", manifest)
+        self.assertIn("\njq\n", manifest)
         self.assertIn("\ngir1.2-gtklayershell-0.1\n", manifest)
         self.assertIn("\nnano\n", (ROOT / "build" / "manifests" / "base-pkgs.list").read_text())
         self.assertIn('OUTPUT_DIR="${PKOS_BUILD_OUTPUT_DIR:-${OUTPUT_DIR}}"', rootfs_builder)
@@ -123,6 +124,13 @@ class TestSwaySessionPackaging(unittest.TestCase):
                       "pk-text-editor.desktop"):
             self.assertTrue((ROOT / "shell" / "apps" / entry).is_file())
             self.assertIn(entry, rootfs_builder)
+
+    def test_mako_dnd_mode_hides_notifications_and_hidden_placeholder(self):
+        config = (ROOT / "shell" / "src" / "compositor" / "mako.conf").read_text()
+        self.assertIn("[mode=dnd]", config)
+        self.assertIn("max-visible=0", config)
+        self.assertIn("[hidden]", config)
+        self.assertIn("invisible=true", config)
 
     def test_sway_config_has_real_launcher_and_second_app_shortcut(self):
         config = SWAY_CONFIG.read_text()

@@ -304,5 +304,58 @@ class TestTypedSettingsAndPackages(unittest.TestCase):
         self.assertEqual(details["Dependencies"], "libc6")
 
 
+class TestDisplayBackendSafety(unittest.TestCase):
+    def test_mode_must_be_advertised_for_the_selected_connector(self):
+        report = (
+            "Virtual-1 (enabled)\n  Modes:\n    1280x800 px, 60.000000 Hz (current)\n"
+            "HDMI-A-1 (disabled)\n  Modes:\n    1920x1080 px, 60.000000 Hz (preferred)\n"
+        )
+        with patch.object(SettingsService, "display_outputs", return_value=(True, report)), \
+             patch("shell.src.ui.native_services._command") as command:
+            with self.assertRaisesRegex(ServiceError, "output or mode"):
+                SettingsService.set_display_mode("Virtual-1", "1920x1080")
+        command.assert_not_called()
+
+    def test_set_mode_requires_backend_readback_of_current_mode(self):
+        initial = "Virtual-1 (enabled)\n  Modes:\n    1024x768 px, 60 Hz (preferred)\n"
+        unchanged = "Virtual-1 (enabled)\n  Modes:\n    1024x768 px, 60 Hz (preferred)\n"
+        with patch.object(SettingsService, "display_outputs", side_effect=[(True, initial), (True, unchanged)]), \
+             patch("shell.src.ui.native_services._command", return_value=subprocess.CompletedProcess([], 0, "", "")):
+            with self.assertRaisesRegex(ServiceError, "did not confirm"):
+                SettingsService.set_display_mode("Virtual-1", "1024x768")
+
+    def test_scale_requires_backend_readback_of_requested_value(self):
+        report = "Virtual-1 (enabled)\n  Scale: 1.000000\n"
+        with patch.object(SettingsService, "display_outputs", side_effect=[(True, report), (True, report)]), \
+             patch("shell.src.ui.native_services._command", return_value=subprocess.CompletedProcess([], 0, "", "")):
+            with self.assertRaisesRegex(ServiceError, "did not confirm"):
+                SettingsService.set_display_scale("Virtual-1", 1.25)
+
+    def test_dnd_toggle_requires_mako_state_readback(self):
+        with patch("shell.src.ui.native_services.shutil.which", return_value="/usr/bin/makoctl"), \
+             patch("shell.src.ui.native_services._command", side_effect=[
+                 subprocess.CompletedProcess([], 0, "default\n", ""),
+                 subprocess.CompletedProcess([], 0, "", ""),
+                 subprocess.CompletedProcess([], 0, "", ""),
+                 subprocess.CompletedProcess([], 0, "default\n", ""),
+             ]) as command:
+            with self.assertRaisesRegex(ServiceError, "did not confirm"):
+                SettingsService.set_dnd(True)
+        self.assertEqual(command.call_args_list[0].args[0],
+                         ["makoctl", "mode"])
+        self.assertEqual(command.call_args_list[2].args[0], ["makoctl", "mode", "-s", "dnd"])
+
+    def test_dnd_toggle_succeeds_only_when_mako_reports_requested_mode(self):
+        with patch("shell.src.ui.native_services.shutil.which", return_value="/usr/bin/makoctl"), \
+             patch("shell.src.ui.native_services._command", side_effect=[
+                 subprocess.CompletedProcess([], 0, "default\n", ""),
+                 subprocess.CompletedProcess([], 0, "", ""),
+                 subprocess.CompletedProcess([], 0, "", ""),
+                 subprocess.CompletedProcess([], 0, "dnd\n", ""),
+             ]) as command:
+            SettingsService.set_dnd(True)
+        self.assertEqual(command.call_args_list[2].args[0], ["makoctl", "mode", "-s", "dnd"])
+
+
 if __name__ == "__main__":
     unittest.main()

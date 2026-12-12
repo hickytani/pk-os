@@ -699,15 +699,28 @@ class SettingsService:
         if not shutil.which("makoctl"):
             return None
         state = _command(["makoctl", "mode"])
-        return "do-not-disturb" in state.stdout if not state.returncode else None
+        return "dnd" in state.stdout.split() if not state.returncode else None
 
     @staticmethod
     def set_dnd(enabled: bool) -> None:
         if not shutil.which("makoctl"):
             raise ServiceError("Notification service is unavailable")
-        result = _command(["makoctl", "mode", "-a" if enabled else "-r", "do-not-disturb"])
+        if enabled:
+            if SettingsService.dnd_state() is True:
+                return
+            # Register the style mode, then select it as the active mode.
+            # Mako distinguishes adding a mode from selecting its criteria.
+            added = _command(["makoctl", "mode", "-a", "dnd"])
+            if added.returncode:
+                raise ServiceError(added.stderr.strip() or "Notification mode could not be added")
+            result = _command(["makoctl", "mode", "-s", "dnd"])
+        else:
+            result = _command(["makoctl", "mode", "-r", "dnd"])
         if result.returncode:
             raise ServiceError(result.stderr.strip() or "Notification mode could not be changed")
+        actual = SettingsService.dnd_state()
+        if actual is None or actual is not enabled:
+            raise ServiceError("Notification service did not confirm the requested DND state")
 
     @staticmethod
     def bluetooth_state() -> dict[str, str | bool]:
@@ -736,17 +749,34 @@ class SettingsService:
         return (result.returncode == 0, result.stdout.strip() or result.stderr.strip() or "No outputs reported")
 
     @staticmethod
+    def _display_output_block(output: str, report: str) -> str | None:
+        """Return one connector's wlr-randr section, excluding other monitors."""
+        lines = report.splitlines()
+        start = next((index for index, line in enumerate(lines)
+                      if line.split() and line.split()[0] == output and not line[:1].isspace()), None)
+        if start is None:
+            return None
+        end = next((index for index in range(start + 1, len(lines))
+                    if lines[index].strip() and not lines[index][:1].isspace()), len(lines))
+        return "\n".join(lines[start:end])
+
+    @staticmethod
     def set_display_mode(output: str, mode: str) -> None:
         if not output or len(output) > 80 or not all(c.isalnum() or c in "_.-" for c in output):
             raise ServiceError("Display output name is invalid")
         if not mode or len(mode) > 40 or not all(c.isalnum() or c in "x@.-" for c in mode):
             raise ServiceError("Display mode is invalid")
         available, report = SettingsService.display_outputs()
-        if not available or not re.search(rf"(?m)^{re.escape(output)}(?:\s|$)", report) or mode not in report:
+        block = SettingsService._display_output_block(output, report)
+        if not available or block is None or not re.search(rf"(?<![\w]){re.escape(mode)}(?:\s|$)", block):
             raise ServiceError("That output or mode was not reported by the display backend")
         result = _command(["wlr-randr", "--output", output, "--mode", mode])
         if result.returncode:
             raise ServiceError(result.stderr.strip() or "Display mode could not be changed")
+        available, report = SettingsService.display_outputs()
+        block = SettingsService._display_output_block(output, report) if available else None
+        if block is None or not re.search(rf"(?m)^\s*{re.escape(mode)}\s+.*\(current\)", block):
+            raise ServiceError("Display backend did not confirm the requested current mode")
 
     @staticmethod
     def set_display_scale(output: str, scale: float) -> float:
@@ -755,11 +785,17 @@ class SettingsService:
         if scale not in (0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0):
             raise ServiceError("Choose a supported scale value")
         available, report = SettingsService.display_outputs()
-        if not available or not re.search(rf"(?m)^{re.escape(output)}(?:\s|$)", report):
+        block = SettingsService._display_output_block(output, report)
+        if not available or block is None:
             raise ServiceError("That output was not reported by the display backend")
         result = _command(["wlr-randr", "--output", output, "--scale", f"{scale:g}"])
         if result.returncode:
             raise ServiceError(result.stderr.strip() or "Display scale could not be changed")
+        available, report = SettingsService.display_outputs()
+        block = SettingsService._display_output_block(output, report) if available else None
+        scale_match = re.search(r"(?m)^\s*Scale:\s*([0-9]+(?:\.[0-9]+)?)\s*$", block or "")
+        if block is None or scale_match is None or float(scale_match.group(1)) != scale:
+            raise ServiceError("Display backend did not confirm the requested scale")
         return scale
 
     @staticmethod

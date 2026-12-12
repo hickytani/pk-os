@@ -177,6 +177,18 @@ class PKServiceClient:
         except ServiceUnavailable as exc:
             return {"username": "Unavailable", "message": str(exc)}
 
+    def account_list(self) -> list[dict[str, Any]]:
+        try:
+            return self.call("user.enumerate")
+        except ServiceUnavailable:
+            return []
+
+    def user_sessions(self) -> dict[str, Any]:
+        try:
+            return self.call("user.sessions")
+        except ServiceUnavailable as exc:
+            return {"available": False, "sessions": [], "message": str(exc)}
+
     def memory(self) -> dict[str, int | None]:
         try:
             return self.call("system.memory")
